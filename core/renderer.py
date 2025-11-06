@@ -17,45 +17,52 @@ class Renderer:
         """
         self.screen = screen
     
+    def get_screen_size(self):
+        """Get current screen size"""
+        return self.screen.get_size()
+    
     def render_menu(self):
         """Render menu screen"""
+        screen_width, screen_height = self.get_screen_size()
         font = pygame.font.Font(None, 74)
         text = font.render("Deep Ricochet: Dungeons", True, (255, 255, 255))
-        text_rect = text.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 - 50))
+        text_rect = text.get_rect(center=(screen_width // 2, screen_height // 2 - 50))
         self.screen.blit(text, text_rect)
         
         font_small = pygame.font.Font(None, 36)
-        instruction = font_small.render("Press ENTER to start", True, (200, 200, 200))
-        inst_rect = instruction.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 + 50))
+        instruction = font_small.render("Press ENTER to start | F11 for Fullscreen", True, (200, 200, 200))
+        inst_rect = instruction.get_rect(center=(screen_width // 2, screen_height // 2 + 50))
         self.screen.blit(instruction, inst_rect)
     
     def render_pause_overlay(self):
         """Render pause overlay"""
-        overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
+        screen_width, screen_height = self.get_screen_size()
+        overlay = pygame.Surface((screen_width, screen_height))
         overlay.set_alpha(128)
         overlay.fill((0, 0, 0))
         self.screen.blit(overlay, (0, 0))
         
         font = pygame.font.Font(None, 74)
         text = font.render("PAUSED", True, (255, 255, 255))
-        text_rect = text.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2))
+        text_rect = text.get_rect(center=(screen_width // 2, screen_height // 2))
         self.screen.blit(text, text_rect)
     
     def render_game_over_overlay(self):
         """Render game over overlay"""
-        overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
+        screen_width, screen_height = self.get_screen_size()
+        overlay = pygame.Surface((screen_width, screen_height))
         overlay.set_alpha(128)
         overlay.fill((0, 0, 0))
         self.screen.blit(overlay, (0, 0))
         
         font = pygame.font.Font(None, 74)
         text = font.render("GAME OVER", True, (255, 0, 0))
-        text_rect = text.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 - 50))
+        text_rect = text.get_rect(center=(screen_width // 2, screen_height // 2 - 50))
         self.screen.blit(text, text_rect)
         
         font_small = pygame.font.Font(None, 36)
         instruction = font_small.render("Press ENTER to restart", True, (200, 200, 200))
-        inst_rect = instruction.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 + 50))
+        inst_rect = instruction.get_rect(center=(screen_width // 2, screen_height // 2 + 50))
         self.screen.blit(instruction, inst_rect)
     
     def render_game_field(self, line_final, enemies, projectiles, pickups, player):
@@ -80,7 +87,8 @@ class Renderer:
         
         # Create a surface for the playable field
         field_surface = pygame.Surface((field_width, field_height))
-        field_surface.fill(BLACK)
+        # Use a slightly lighter background for better visibility
+        field_surface.fill((20, 20, 30))  # Dark blue-gray instead of pure black
         
         # Draw line final slots first (behind everything - includes walls)
         line_final.draw(field_surface)

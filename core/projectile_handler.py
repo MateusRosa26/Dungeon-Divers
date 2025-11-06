@@ -54,8 +54,8 @@ class ProjectileHandler:
             projectile.on_wall_bounce()
             collision_occurred = True
         
-        # Check line final collision (bottom wall - triggers return!)
-        elif projectile.y + projectile.radius >= line_y:
+        # Check line final collision (bottom - triggers return!)
+        if projectile.y + projectile.radius >= line_y:
             projectile.y = line_y - projectile.radius
             projectile.vy = -projectile.vy
             # Line final hit - start returning to player

@@ -193,9 +193,8 @@ class LineFinal:
         self.screen_width = self.config["screen_width"]  # Screen width (for centering)
         self.screen_height = self.config.get("screen_height", 720)  # Screen height (for centering)
         
-        # Calculate offset to center field on screen
-        self.field_offset_x = (self.screen_width - self.field_width) / 2
-        self.field_offset_y = (self.screen_height - self.field_height) / 2
+        # Calculate offset to position field on screen
+        self._update_field_offset()
         
         # Slot properties
         self.fix_delay_ms = self.config["fix_delay_ms"]
@@ -204,13 +203,13 @@ class LineFinal:
         # Visual slot size (changes with zoom out - smaller as slots increase)
         self.visual_slot_size = self.field_width / self.current_slots
         
-        # Line Y position: slots are at the bottom of the field
-        self.line_y = self.field_height - self.visual_slot_size / 2
-        
         # Scale factor: base slot size (for 6 slots) compared to current slot size
         # Used to scale enemies and player proportionally
         self.base_slot_size_6 = self.field_width / 6  # Slot size when we have 6 slots
         self.scale_factor = self.visual_slot_size / self.base_slot_size_6
+        
+        # Line Y position: slots are at the bottom of the field, above bottom wall
+        self._update_line_y()
         
         # Create initial slots
         self._create_slots()
@@ -228,8 +227,8 @@ class LineFinal:
         self.base_slot_size_6 = self.field_width / 6
         self.scale_factor = self.visual_slot_size / self.base_slot_size_6
         
-        # Line Y position (center of slots at bottom of REDUCED field)
-        self.line_y = self.field_height - self.visual_slot_size / 2
+        # Update line Y position (above bottom wall)
+        self._update_line_y()
         
         # Create slots in a single row (horizontal expansion)
         for i in range(self.current_slots):
@@ -264,12 +263,29 @@ class LineFinal:
         """
         return (0, 0, self.field_width, self.field_height)
     
+    def _update_line_y(self):
+        """Update line final Y position (center of slots at bottom of field)"""
+        # Line Y position (center of slots at bottom of REDUCED field)
+        self.line_y = self.field_height - self.visual_slot_size / 2
+    
+    def _update_field_offset(self):
+        """Update field offset to center field on screen"""
+        # Center field on screen
+        self.field_offset_x = (self.screen_width - self.field_width) / 2
+        self.field_offset_y = (self.screen_height - self.field_height) / 2
+    
     def get_field_offset(self):
         """
-        Get offset to center field on screen
+        Get offset to position field on screen
         Returns: (offset_x, offset_y)
         """
         return (self.field_offset_x, self.field_offset_y)
+    
+    def update_screen_dimensions(self, screen_width, screen_height):
+        """Update screen dimensions and recalculate offset"""
+        self.screen_width = screen_width
+        self.screen_height = screen_height
+        self._update_field_offset()
     
     def is_point_in_field(self, x, y):
         """Check if point is within playable field (field coordinates, not screen)"""

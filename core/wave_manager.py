@@ -1,5 +1,5 @@
 """
-Wave Manager - Manages enemy waves and spawning
+Wave Manager - Manages enemy waves and spawning from JSON configuration
 Ensures enemies never overlap when spawning
 """
 import random
@@ -7,44 +7,55 @@ import math
 
 
 class WaveManager:
-    """Manages enemy waves and spawning with overlap prevention"""
+    """Manages enemy waves and spawning with overlap prevention from JSON"""
     
-    def __init__(self, enemy_factory, line_final):
+    def __init__(self, enemy_factory, line_final, phase_config=None):
         """
         Initialize wave manager
         
         Args:
             enemy_factory: EnemyFactory instance
             line_final: LineFinal instance
+            phase_config: Phase configuration dict from JSON (optional)
         """
         self.enemy_factory = enemy_factory
         self.line_final = line_final
         
-        # Wave configuration
-        self.current_wave = 0
-        self.wave_start_time = 0.0
-        self.game_time = 0.0
+        # Phase configuration (from JSON)
+        self.phase_config = phase_config or {}
+        self.waves = self.phase_config.get("waves", [])
+        self.victory_on_wave_end = self.phase_config.get("victory_on_wave_end", False)
         
-        # Spawn timing
-        self.time_between_waves = 5.0  # Seconds between waves
-        self.time_between_spawns = 0.5  # Seconds between individual enemy spawns in a wave
+        # Wave tracking
+        self.current_wave_index = 0  # Index in waves array
+        self.game_time = 0.0
+        self.wave_start_time = 0.0
         self.last_spawn_time = 0.0
         
-        # Wave progression
-        self.enemies_per_wave_base = 3  # Base number of enemies per wave
-        self.enemies_per_wave_increase = 1  # Additional enemies per wave
-        self.max_enemies_per_wave = 15  # Maximum enemies per wave
-        
         # Current wave state
-        self.wave_enemies_to_spawn = 0
-        self.wave_enemies_spawned = 0
+        self.current_wave_data = None  # Current wave from JSON
+        self.current_spawn_group = None  # Current spawn group being processed
+        self.current_spawn_group_index = 0
+        self.enemies_spawned_in_group = 0
         self.is_wave_active = False
         self.current_wave_id = 0  # Unique ID for each wave
         
         # Spawn position (outside screen)
         self.spawn_y = -100  # Spawn above the screen
         self.current_wave_spawn_y = -100  # Y position for current wave (all enemies same Y)
+    
+    def load_phase(self, phase_config):
+        """
+        Load a phase configuration
         
+        Args:
+            phase_config: Phase configuration dict from JSON
+        """
+        self.phase_config = phase_config
+        self.waves = self.phase_config.get("waves", [])
+        self.victory_on_wave_end = self.phase_config.get("victory_on_wave_end", False)
+        self.reset()
+    
     def update(self, dt, enemies):
         """
         Update wave manager
@@ -59,35 +70,47 @@ class WaveManager:
         self.game_time += dt
         new_enemies = []
         
-        # Check if we should start a new wave
-        if not self.is_wave_active:
-            time_since_last_wave = self.game_time - self.wave_start_time
-            if time_since_last_wave >= self.time_between_waves:
-                self._start_new_wave()
+        # Check if we should start a new wave (based on time 't' in JSON)
+        if not self.is_wave_active and self.current_wave_index < len(self.waves):
+            wave_data = self.waves[self.current_wave_index]
+            wave_start_time = wave_data.get("t", 0)  # Time in seconds when wave should start
+            
+            if self.game_time >= wave_start_time:
+                self._start_new_wave(wave_data)
         
         # Spawn enemies for current wave
-        if self.is_wave_active and self.wave_enemies_spawned < self.wave_enemies_to_spawn:
-            time_since_last_spawn = self.game_time - self.last_spawn_time
-            if time_since_last_spawn >= self.time_between_spawns:
-                # Try to spawn an enemy (with overlap prevention)
-                # Pass all enemies including newly spawned ones to prevent overlap
-                all_enemies = list(enemies) + new_enemies
-                enemy = self._try_spawn_enemy(all_enemies)
-                if enemy is not None:
-                    new_enemies.append(enemy)
-                    self.wave_enemies_spawned += 1
-                    self.last_spawn_time = self.game_time
+        if self.is_wave_active and self.current_spawn_group is not None:
+            spawn_config = self.current_spawn_group
+            enemy_type = spawn_config.get("type", "enemy_generic")
+            total_count = spawn_config.get("count", 1)
+            interval_ms = spawn_config.get("interval_ms", 500)
+            interval_seconds = interval_ms / 1000.0
+            
+            # Check if we should spawn next enemy
+            if self.enemies_spawned_in_group < total_count:
+                time_since_last_spawn = self.game_time - self.last_spawn_time
+                if time_since_last_spawn >= interval_seconds:
+                    # Try to spawn an enemy (with overlap prevention)
+                    all_enemies = list(enemies) + new_enemies
+                    enemy = self._try_spawn_enemy(all_enemies, enemy_type)
+                    if enemy is not None:
+                        new_enemies.append(enemy)
+                        self.enemies_spawned_in_group += 1
+                        self.last_spawn_time = self.game_time
+            else:
+                # Current spawn group is complete, check for next group
+                self._advance_to_next_spawn_group()
         
         # Check if wave is complete
         wave_just_completed = False
-        if self.is_wave_active and self.wave_enemies_spawned >= self.wave_enemies_to_spawn:
+        if self.is_wave_active and self.current_spawn_group is None:
+            # Wave is complete (no more spawn groups)
             self.is_wave_active = False
             wave_just_completed = True
+            self.current_wave_index += 1
         
         # If wave just completed, mark all enemies from this wave that they can now move
-        # This ensures all enemies in the wave start moving together
         if wave_just_completed:
-            # Check all enemies (including newly spawned ones)
             all_enemies_to_check = list(enemies) + new_enemies
             for enemy in all_enemies_to_check:
                 if hasattr(enemy, 'wave_id') and enemy.wave_id == self.current_wave_id:
@@ -95,34 +118,54 @@ class WaveManager:
         
         return new_enemies
     
-    def _start_new_wave(self):
-        """Start a new wave"""
-        self.current_wave += 1
-        self.current_wave_id += 1  # Increment wave ID for tracking
+    def _start_new_wave(self, wave_data):
+        """Start a new wave from wave data"""
+        self.current_wave_id += 1
         self.wave_start_time = self.game_time
         self.last_spawn_time = self.game_time
+        self.current_wave_data = wave_data
         
-        # Calculate enemies for this wave
-        enemies_this_wave = min(
-            self.enemies_per_wave_base + (self.current_wave - 1) * self.enemies_per_wave_increase,
-            self.max_enemies_per_wave
-        )
-        
-        self.wave_enemies_to_spawn = enemies_this_wave
-        self.wave_enemies_spawned = 0
-        self.is_wave_active = True
-        
-        # Set spawn Y for this wave - all enemies in this wave spawn at same Y
-        # This ensures horizontal alignment regardless of spawn timing
-        self.current_wave_spawn_y = self.spawn_y
+        # Get spawn groups for this wave
+        spawn_groups = wave_data.get("spawn", [])
+        if spawn_groups:
+            self.current_spawn_group_index = 0
+            self.current_spawn_group = spawn_groups[0]
+            self.enemies_spawned_in_group = 0
+            self.is_wave_active = True
+            
+            # Set spawn Y for this wave - all enemies in this wave spawn at same Y
+            self.current_wave_spawn_y = self.spawn_y
+        else:
+            # No spawn groups, wave is immediately complete
+            self.is_wave_active = False
+            self.current_spawn_group = None
     
-    def _try_spawn_enemy(self, existing_enemies):
+    def _advance_to_next_spawn_group(self):
+        """Advance to next spawn group in current wave"""
+        if self.current_wave_data is None:
+            self.current_spawn_group = None
+            return
+        
+        spawn_groups = self.current_wave_data.get("spawn", [])
+        self.current_spawn_group_index += 1
+        
+        if self.current_spawn_group_index < len(spawn_groups):
+            # Move to next spawn group
+            self.current_spawn_group = spawn_groups[self.current_spawn_group_index]
+            self.enemies_spawned_in_group = 0
+            self.last_spawn_time = self.game_time
+        else:
+            # No more spawn groups in this wave
+            self.current_spawn_group = None
+    
+    def _try_spawn_enemy(self, existing_enemies, enemy_type="enemy_generic"):
         """
         Try to spawn an enemy at a valid position (no overlap)
         Spawns in sequential slots to maintain horizontal alignment
         
         Args:
             existing_enemies: List of existing enemies
+            enemy_type: Type of enemy to spawn (from JSON)
         
         Returns:
             Enemy instance if spawned, None if no valid position found
@@ -142,19 +185,16 @@ class WaveManager:
         available_slots = sorted(available_slots)
         
         # Choose first available slot (sequential spawning for alignment)
-        # This ensures enemies spawn in a line horizontally, not randomly scattered
         slot_index = available_slots[0]
         slot_center_x = slot_index * slot_size + slot_size / 2
         
         # Create enemy at exact wave spawn Y position
-        # All enemies in the same wave spawn at the same Y (horizontal line)
-        enemy = self.enemy_factory.create_enemy("enemy_generic", slot_center_x, self.current_wave_spawn_y)
+        enemy = self.enemy_factory.create_enemy(enemy_type, slot_center_x, self.current_wave_spawn_y)
         enemy.set_size_from_slot_size(slot_size)
         # Immediately assign slot to prevent overlap
         enemy.assigned_slot_x = slot_center_x
         enemy.snap_to_slot = True
         # Ensure Y position is exactly at wave spawn_y (no variation)
-        # This guarantees all enemies in this wave are on the same horizontal line
         enemy.y = self.current_wave_spawn_y
         
         # Mark enemy with wave ID and spawn Y to maintain alignment
@@ -180,8 +220,6 @@ class WaveManager:
         available = []
         
         # Track which slots are already occupied by assigned_slot_x
-        # This is the key: we check by assigned slot, not by current position
-        # This ensures that even if enemies have moved, we know which slots they occupy
         occupied_slots = set()
         
         # Check all enemies and mark their assigned slots as occupied
@@ -189,19 +227,14 @@ class WaveManager:
             if not enemy.is_alive():
                 continue
             
-            # Only check enemies that have an assigned slot
-            # If enemy doesn't have assigned slot yet, it means it's not part of the grid system
             enemy_slot_x = getattr(enemy, 'assigned_slot_x', None)
             if enemy_slot_x is not None:
                 # Calculate which slot index this enemy is assigned to
-                # slot_center_x = slot_index * slot_size + slot_size / 2
-                # So: slot_index = (slot_center_x - slot_size / 2) / slot_size
                 slot_index = int((enemy_slot_x - slot_size / 2) / slot_size)
-                # Clamp to valid range
                 slot_index = max(0, min(slot_index, current_slots - 1))
                 occupied_slots.add(slot_index)
         
-        # Now, find all available slots (slots that don't have an assigned enemy)
+        # Now, find all available slots
         for slot_index in range(current_slots):
             if slot_index not in occupied_slots:
                 available.append(slot_index)
@@ -210,22 +243,31 @@ class WaveManager:
     
     def reset(self):
         """Reset wave manager to initial state"""
-        self.current_wave = 0
-        self.wave_start_time = 0.0
+        self.current_wave_index = 0
         self.game_time = 0.0
+        self.wave_start_time = 0.0
         self.last_spawn_time = 0.0
-        self.wave_enemies_to_spawn = 0
-        self.wave_enemies_spawned = 0
+        self.current_wave_data = None
+        self.current_spawn_group = None
+        self.current_spawn_group_index = 0
+        self.enemies_spawned_in_group = 0
         self.is_wave_active = False
         self.current_wave_spawn_y = self.spawn_y
     
     def get_current_wave(self):
-        """Get current wave number"""
-        return self.current_wave
+        """Get current wave number (1-indexed)"""
+        return self.current_wave_index + 1
     
     def get_wave_progress(self):
         """Get wave progress (0.0 to 1.0)"""
-        if not self.is_wave_active or self.wave_enemies_to_spawn == 0:
+        if not self.is_wave_active or self.current_spawn_group is None:
             return 1.0
-        return self.wave_enemies_spawned / self.wave_enemies_to_spawn
-
+        
+        total_count = self.current_spawn_group.get("count", 1)
+        if total_count == 0:
+            return 1.0
+        return self.enemies_spawned_in_group / total_count
+    
+    def is_phase_complete(self):
+        """Check if all waves in phase are complete"""
+        return self.current_wave_index >= len(self.waves) and not self.is_wave_active

@@ -1,0 +1,58 @@
+{
+  "phase_id": "generic_01",
+  "arena": "default_01",
+  "waves": [
+    {
+      "t": 0,
+      "spawn": [
+        {
+          "type": "enemy_generic",
+          "count": 3,
+          "interval_ms": 500
+        }
+      ]
+    },
+    {
+      "t": 10,
+      "spawn": [
+        {
+          "type": "enemy_generic",
+          "count": 5,
+          "interval_ms": 400
+        }
+      ]
+    },
+    {
+      "t": 25,
+      "spawn": [
+        {
+          "type": "enemy_generic",
+          "count": 7,
+          "interval_ms": 350
+        }
+      ]
+    },
+    {
+      "t": 45,
+      "spawn": [
+        {
+          "type": "enemy_generic",
+          "count": 9,
+          "interval_ms": 300
+        }
+      ]
+    },
+    {
+      "t": 70,
+      "spawn": [
+        {
+          "type": "enemy_generic",
+          "count": 12,
+          "interval_ms": 250
+        }
+      ]
+    }
+  ],
+  "victory_on_wave_end": false
+}
+

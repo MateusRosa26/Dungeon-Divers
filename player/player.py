@@ -68,10 +68,8 @@ class Player:
             self.x += dx * self.speed
             self.y += dy * self.speed
             
-            # Keep player within boundaries (will be updated by game to respect field bounds)
-            # For now, keep within screen
-            self.x = max(self.radius, min(SCREEN_WIDTH - self.radius, self.x))
-            self.y = max(self.radius, min(SCREEN_HEIGHT - self.radius, self.y))
+            # Don't limit here - game.py will handle field bounds
+            # This prevents double-limiting and allows proper field-based movement
     
     def update(self, dt):
         """

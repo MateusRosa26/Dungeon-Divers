@@ -25,7 +25,7 @@ class InputHandler:
             shoot_callback: Function to shoot projectile (called on mouse click)
         
         Returns:
-            bool: Should continue running (False means quit)
+            bool or tuple: Should continue running (False means quit), or ("toggle_fullscreen", True) for fullscreen
         """
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
@@ -47,6 +47,9 @@ class InputHandler:
                     # Toggle auto-attack
                     if game_state == GameState.RUNNING:
                         self.auto_attack_enabled = not self.auto_attack_enabled
+                elif event.key == pygame.K_F11:
+                    # Toggle fullscreen (can be called from any state)
+                    return ("toggle_fullscreen", True)
             elif event.type == pygame.MOUSEBUTTONDOWN:
                 if event.button == 1 and game_state == GameState.RUNNING:  # Left mouse button
                     shoot_callback()

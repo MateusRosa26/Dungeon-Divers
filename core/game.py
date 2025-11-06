@@ -26,8 +26,9 @@ class Game:
         pygame.init()
         
         # Create window
+        self.fullscreen = False
         self.screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT))
-        pygame.display.set_caption("Deep Ricochet: Dungeons (MVP-0)")
+        pygame.display.set_caption("Deep Ricochet: Dungeons (MVP-0) - Press F11 for Fullscreen")
         
         # Clock for FPS control
         self.clock = pygame.time.Clock()
@@ -110,7 +111,10 @@ class Game:
         self.renderer = Renderer(self.screen)
         self.progression_system = ProgressionSystem()
         self.projectile_handler = ProjectileHandler(self.line_final)
-        self.wave_manager = WaveManager(self.enemy_factory, self.line_final)
+        
+        # Load phase configuration and initialize wave manager
+        phase_config = self.config_manager.get_phase("generic_01")
+        self.wave_manager = WaveManager(self.enemy_factory, self.line_final, phase_config)
         
         # Disparo cooldown (450ms conforme GDD)
         self.fire_cooldown_ms = 450
@@ -130,7 +134,7 @@ class Game:
     
     def handle_events(self):
         """Handle all input events"""
-        should_continue = self.input_handler.handle_events(
+        result = self.input_handler.handle_events(
             self.state,
             lambda: setattr(self, 'running', False),
             self._toggle_pause,
@@ -138,7 +142,15 @@ class Game:
             self._reset_from_game_over,
             self.shoot_projectile
         )
-        self.running = should_continue
+        
+        # Handle fullscreen toggle
+        if isinstance(result, tuple) and result[0] == "toggle_fullscreen":
+            self._toggle_fullscreen()
+            return
+        
+        # Handle normal return value
+        if isinstance(result, bool):
+            self.running = result
     
     def _toggle_pause(self):
         """Toggle pause state"""
@@ -146,6 +158,73 @@ class Game:
             self.state = GameState.PAUSED
         elif self.state == GameState.PAUSED:
             self.state = GameState.RUNNING
+    
+    def _toggle_fullscreen(self):
+        """Toggle fullscreen mode"""
+        self.fullscreen = not self.fullscreen
+        
+        if self.fullscreen:
+            # Get display info for fullscreen
+            display_info = pygame.display.Info()
+            screen_width = display_info.current_w
+            screen_height = display_info.current_h
+            self.screen = pygame.display.set_mode(
+                (screen_width, screen_height), 
+                pygame.FULLSCREEN
+            )
+            # Update line_final with new screen dimensions
+            self._update_screen_dimensions(screen_width, screen_height)
+        else:
+            # Return to windowed mode
+            self.screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT))
+            # Update line_final with original dimensions
+            self._update_screen_dimensions(SCREEN_WIDTH, SCREEN_HEIGHT)
+    
+    def _update_screen_dimensions(self, screen_width, screen_height):
+        """Update line_final system with new screen dimensions"""
+        # Save old field size before updating
+        old_field_width = self.field_width if hasattr(self, 'field_width') else 360
+        old_field_height = self.field_height if hasattr(self, 'field_height') else 680
+        
+        # Get current line_final config
+        arena_config = self.config_manager.get_arena("default_01")
+        if arena_config and "line_final" in arena_config:
+            line_config = arena_config["line_final"].copy()
+            line_config["screen_width"] = screen_width
+            line_config["screen_height"] = screen_height
+            # Preserve field dimensions (don't override)
+            if "field_width" not in line_config:
+                line_config["field_width"] = 360
+            if "field_height" not in line_config:
+                line_config["field_height"] = 680
+            # Recreate line_final with new screen dimensions
+            self.line_final = LineFinal(line_config)
+            # Update screen dimensions in line_final (in case it needs to recalculate offset)
+            self.line_final.update_screen_dimensions(screen_width, screen_height)
+            # Update field size
+            self.field_width, self.field_height = self.line_final.get_playable_field_size()
+            
+            # Reposition player to maintain relative position in field
+            if hasattr(self, 'player'):
+                player_x, player_y = self.player.get_position()
+                # Calculate relative position (0.0 to 1.0) in old field
+                if old_field_width > 0 and old_field_height > 0:
+                    rel_x = player_x / old_field_width
+                    rel_y = player_y / old_field_height
+                    # Apply to new field, but clamp to bounds
+                    player_x = max(self.player.radius, 
+                                 min(self.field_width - self.player.radius, 
+                                     rel_x * self.field_width))
+                    player_y = max(self.player.radius, 
+                                 min(self.field_height - self.player.radius, 
+                                     rel_y * self.field_height))
+                else:
+                    # Fallback: center of field
+                    player_x = max(self.player.radius, min(self.field_width - self.player.radius, self.field_width / 2))
+                    player_y = max(self.player.radius, min(self.field_height - self.player.radius, self.field_height * 0.75))
+                
+                self.player.x = player_x
+                self.player.y = player_y
     
     def _reset_from_game_over(self):
         """Reset game from game over state"""
@@ -364,10 +443,11 @@ class Game:
             if projectile.is_collected():
                 self.projectiles.remove(projectile)
             
-            # Remove projectiles that go way off screen (safety measure)
+            # Remove projectiles that go way off field (safety measure)
+            # Use field coordinates, not screen coordinates!
             margin = 200
-            if (projectile.x < -margin or projectile.x > SCREEN_WIDTH + margin or
-                projectile.y < -margin or projectile.y > SCREEN_HEIGHT + margin):
+            if (projectile.x < -margin or projectile.x > field_width + margin or
+                projectile.y < -margin or projectile.y > field_height + margin):
                 self.projectiles.remove(projectile)
         
         # Update pickups
@@ -381,8 +461,8 @@ class Game:
     
     def render(self):
         """Render everything to the screen"""
-        # Clear screen
-        self.screen.fill(BLACK)
+        # Clear screen with slightly lighter background for better visibility
+        self.screen.fill((10, 10, 15))  # Very dark blue-gray instead of pure black
         
         if self.state == GameState.MENU:
             self.renderer.render_menu()
@@ -463,8 +543,12 @@ class Game:
         # Update player scale
         self._update_player_scale()
         
-        # Reset wave manager
-        self.wave_manager.reset()
+        # Reload phase configuration and reset wave manager
+        phase_config = self.config_manager.get_phase("generic_01")
+        if phase_config:
+            self.wave_manager.load_phase(phase_config)
+        else:
+            self.wave_manager.reset()
         
         self.last_fire_time = 0
     
