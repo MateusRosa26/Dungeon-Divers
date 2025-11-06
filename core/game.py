@@ -84,7 +84,8 @@ class Game:
                 "slots_progression": [
                     {"time_minutes": 0, "slots": 6},
                     {"time_minutes": 3, "slots": 9},
-                    {"time_minutes": 6, "slots": 12}
+                    {"time_minutes": 6, "slots": 12},
+                    {"time_minutes": 9, "slots": 15}
                 ],
                 "field_width": 360,  # Even smaller width
                 "field_height": 680,  # Use almost full screen height
@@ -153,7 +154,7 @@ class Game:
         self.state = GameState.RUNNING
     
     def spawn_test_enemies(self):
-        """Spawn some test enemies using factory - positioned in slots"""
+        """Spawn some test enemies using factory - positioned in slots, starting outside screen"""
         # Get current field size
         field_width, field_height = self.line_final.get_playable_field_size()
         
@@ -161,10 +162,13 @@ class Game:
         slot_size = self.line_final.get_visual_slot_size()
         current_slots = self.line_final.current_slots
         
-        # Spawn enemies at top of field, each in its own slot (no overlap!)
+        # Spawn enemies OUTSIDE the screen (above), each in its own slot (no overlap!)
         # Use slot centers for X positions
         spawn_slots = [0, 1, 2, 3, 4]  # Use first 5 slots
-        spawn_y = 50
+        
+        # Spawn enemies above the screen (negative Y or above field_height)
+        # Use a negative Y position to spawn outside the visible area
+        spawn_y = -100  # Spawn 100 pixels above the top of the field
         
         for slot_index in spawn_slots:
             if slot_index >= current_slots:

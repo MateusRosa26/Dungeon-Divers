@@ -97,6 +97,9 @@ class BaseEnemy(HealthEntity):
             dy = self.target_y - self.y
             if dy > 0:  # Only move if target is below
                 move_distance = self.speed * dt
+                # Don't overshoot the target
+                if move_distance > dy:
+                    move_distance = dy
                 self.y += move_distance
         else:
             # Fallback: move down
