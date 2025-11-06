@@ -113,9 +113,14 @@ class BaseProjectile(Entity):
         """Called when projectile bounces off wall"""
         if self.state == "active":
             self.bounce_count += 1
-            # Apply restitution (energy loss)
-            self.vx *= self.restitution
-            self.vy *= self.restitution
+            # Normalize velocity to maintain constant speed (no deceleration)
+            # Calculate current speed magnitude
+            current_speed = math.sqrt(self.vx * self.vx + self.vy * self.vy)
+            if current_speed > 0:
+                # Normalize to original speed to maintain constant velocity
+                speed_ratio = self.speed / current_speed
+                self.vx *= speed_ratio
+                self.vy *= speed_ratio
             
             # DON'T return based on max bounces - only return when:
             # 1. Passes close to player, OR

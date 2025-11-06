@@ -206,9 +206,14 @@ class ProjectileHandler:
         projectile.vx = projectile.vx - 2 * dot_product * normal_x
         projectile.vy = projectile.vy - 2 * dot_product * normal_y
         
-        # Apply restitution (energy loss) like wall bounces
-        projectile.vx *= projectile.restitution
-        projectile.vy *= projectile.restitution
+        # Normalize velocity to maintain constant speed (no deceleration)
+        # Calculate current speed magnitude
+        current_speed = math.sqrt(projectile.vx * projectile.vx + projectile.vy * projectile.vy)
+        if current_speed > 0:
+            # Normalize to original speed to maintain constant velocity
+            speed_ratio = projectile.speed / current_speed
+            projectile.vx *= speed_ratio
+            projectile.vy *= speed_ratio
         
         # Move projectile outside enemy to prevent immediate re-collision
         # Position projectile at edge of enemy + projectile radius
