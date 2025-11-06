@@ -184,11 +184,10 @@ class Renderer:
         coins_surface = font_small.render(coins_text, True, (255, 215, 0))
         self.screen.blit(coins_surface, (hud_x, coins_y))
         
-        # 5. Line Final Info (slots and DoT)
+        # 5. Line Final Info (slots fixing)
         line_final_y = hud_y + line_height * 4
-        anchored_count = line_final.get_anchored_count()
-        total_dot = line_final.get_total_dot()
-        slots_text = f"Slots: {anchored_count}/{line_final.current_slots} | DoT: {total_dot:.1f}/s"
+        fixing_count = line_final.get_fixing_count()
+        slots_text = f"Fixing: {fixing_count}/{line_final.current_slots} slots"
         slots_surface = font_tiny.render(slots_text, True, (255, 100, 100))
         self.screen.blit(slots_surface, (hud_x, line_final_y))
         

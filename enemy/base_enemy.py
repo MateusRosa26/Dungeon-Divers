@@ -25,7 +25,6 @@ class BaseEnemy(HealthEntity):
             "size": 20,
             "color": (255, 0, 0),
             "fix_delay_ms": 600,
-            "dot_contrib": 1.0,
             "damage": 1
         }
         
@@ -45,7 +44,6 @@ class BaseEnemy(HealthEntity):
         
         self.speed = config["speed"]
         self.fix_delay_ms = config["fix_delay_ms"]
-        self.dot_contrib = config["dot_contrib"]
         self.damage = config["damage"]
         
         # Enemy-specific state

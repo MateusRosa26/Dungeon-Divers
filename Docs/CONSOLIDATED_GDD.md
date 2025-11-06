@@ -49,7 +49,7 @@
 
 1. **Ricochete Legível e Satisfatório**: Física clara, feedback visual
 2. **Pressão por Ocupação na Linha Final**: Tensão crescente com slots ocupados
-3. **Clareza de HUD e Feedbacks**: Slots, DoT total/s, XP/nível sempre visíveis
+3. **Clareza de HUD e Feedbacks**: Slots fixando, XP/nível sempre visíveis
 4. **Iteração Rápida**: Sistema baseado em JSON para ajustes rápidos
 
 ---
@@ -200,8 +200,8 @@ class Game:
 - `hp`: 30
 - `speed`: 80 (px/s)
 - `size`: 20 (radius)
-- `fix_delay_ms`: 600 (tempo para fixar na linha final)
-- `dot_contrib`: 1.0 (contribuição de DoT quando ancorado)
+- `fix_delay_ms`: 600 (tempo em ms para fixar na linha final antes de auto-destruir)
+- `damage`: 1 (dano instantâneo causado ao player quando auto-destrói)
 
 **Comportamento:**
 - **Pathing**: Retilíneo em direção à linha final (com pequena variação)
@@ -274,17 +274,22 @@ A linha final começa com um número inicial de slots e **expande progressivamen
 - Progressão pode ser linear ou com curvas personalizadas
 
 **Impacto no Gameplay:**
-- Pressão crescente: mais slots = mais capacidade de inimigos se fixarem
-- DoT acumulado aumenta proporcionalmente ao número de slots ocupados
-- Estratégia: jogador precisa ser mais eficiente ao desalojar inimigos nas fases finais
+- Pressão crescente: mais slots = mais capacidade de inimigos se fixarem simultaneamente
+- Estratégia: jogador precisa ser eficiente ao desalojar inimigos antes que completem a fixação
+- Cada inimigo que completa a fixação causa dano instantâneo ao player e se auto-destrói
 
 **Estados por Slot:**
 - `vazio`: Slot disponível, nenhum inimigo fixando
 - `fixando`: Inimigo iniciou fixação (contador regressivo)
-- `ancorado`: Inimigo fixado, causando DoT contínuo
+- Ao completar fixação: inimigo se auto-destrói e causa dano instantâneo ao player
+
+**Auto-Destruição:**
+- Quando o timer de fixação (`fix_delay_ms`) completa, o inimigo se auto-destrói
+- O dano causado ao player é baseado no atributo `damage` do inimigo
+- O slot é liberado após a auto-destruição
 
 **Desalojar:**
-- Acertar inimigo ancorado remove fixação
+- Acertar inimigo fixando com projétil remove fixação (antes que complete)
 - Aplica knockback para dentro da arena
 - Libera slot para uso novamente
 
@@ -370,9 +375,8 @@ aa Modificar movimento: topo → linha final (não em direção ao player)
 **Elementos (MVP-0):**
 1. **HP do Jogador**: Barra de vida no topo
 2. **Barra da Linha Final**: 
-   - Slots (retângulos vazios/preenchendo/cheios)
-   - Número atual de slots / Slots máximos (ex: "12/18")
-   - DoT total/s (indicador numérico)
+   - Slots (retângulos vazios/preenchendo)
+   - Número de slots fixando / Slots totais (ex: "3/12")
    - Indicador visual de progressão (mostrar quando próximo de expandir)
 3. **Contador de Wave**: Wave atual / Total de waves
 4. **Pontuação**: Score acumulado
@@ -541,7 +545,7 @@ aa Modificar movimento: topo → linha final (não em direção ao player)
 - [ ] **Progressão dinâmica de slots** (expansão ao longo da fase)
 - [ ] Desalojar inimigos (knockback)
 - [ ] Barra de linha final na HUD (com contador de slots)
-- [ ] Dano ao player por DoT acumulado
+- [ ] Dano ao player quando inimigo se auto-destrói (após completar fixação)
 - [ ] Sistema de timer para progressão de slots
 
 ### Fase 5: Waves & Fase (Sem 6)
@@ -588,7 +592,8 @@ aa Modificar movimento: topo → linha final (não em direção ao player)
 ### Configurações Iniciais
 
 - **TTD** (tempo para desalojar): < 2.0s early game
-- **Slots Iniciais**: 6 (DoT base 2/s por slot)
+- **Slots Iniciais**: 6
+- **Dano por Auto-Destruição**: 1-2 HP por inimigo (configurável por tipo de inimigo)
 - **Progressão de Slots**: Aumentar a cada 3 minutos (exemplo)
 - **Slots Máximos**: 18-20 (configurável)
 - **Fixação**: 600-900 ms

@@ -27,7 +27,6 @@
       }
     ],
     "fix_delay_ms": 900,
-    "dot_per_slot": 2.0,
     "knockback_px": 60,
     "max_slots": 30,
     "field_width": 360,

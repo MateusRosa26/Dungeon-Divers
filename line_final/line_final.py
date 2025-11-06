@@ -12,8 +12,7 @@ class SlotState(Enum):
     """Slot states"""
     EMPTY = "empty"
     OCCUPIED = "occupied"  # Slot occupied by enemy (partially or fully)
-    FIXING = "fixing"  # Enemy is fixing to slots
-    ANCHORED = "anchored"  # Enemy is anchored, causing DoT
+    FIXING = "fixing"  # Enemy is fixing to slots (will self-destruct when complete)
 
 
 class Slot:
@@ -83,7 +82,15 @@ class Slot:
         return False
     
     def update(self, dt):
-        """Update slot state"""
+        """
+        Update slot state
+        
+        Returns:
+            List of enemies that self-destructed (completed fixing and should be destroyed)
+            Each enemy in list has damage amount that should be applied to player
+        """
+        self_destructed_enemies = []
+        
         if self.state == SlotState.FIXING:
             self.fix_timer += dt * 1000  # Convert to milliseconds
             
@@ -91,25 +98,32 @@ class Slot:
             alive_enemies = [e for e in self.enemies if e.is_alive()]
             if len(alive_enemies) == 0:
                 self.clear()
-                return
+                return self_destructed_enemies
             
-            # Update enemy state when fixing completes
+            # When fixing completes: enemy self-destructs and causes instant damage
             if self.fix_timer >= self.fix_delay_ms:
-                self.state = SlotState.ANCHORED
-                # Mark enemies as anchored (stop movement)
+                # Mark enemies for self-destruction
                 for e in alive_enemies:
+                    # Mark enemy as self-destructing (will be destroyed)
+                    # Store damage value before destroying
+                    enemy_damage = getattr(e, 'damage', 1)
+                    self_destructed_enemies.append((e, enemy_damage))
+                    
+                    # Kill the enemy (self-destruct)
+                    e.take_damage(9999)  # Instant kill
                     if hasattr(e, 'is_fixing'):
                         e.is_fixing = False
                     if hasattr(e, 'is_anchored'):
-                        e.is_anchored = True
-                    # Keep enemy at slot position
-                    center_x, center_y = self.get_center()
-                    e.x = center_x
-                    e.y = center_y
+                        e.is_anchored = False
+                
+                # Clear slot (enemy self-destructed)
+                self.clear()
+        
+        return self_destructed_enemies
     
     def dislodge(self):
-        """Dislodge enemies from slot (when hit by projectile)"""
-        if self.state == SlotState.ANCHORED and len(self.enemies) > 0:
+        """Dislodge enemies from slot (when hit by projectile while fixing)"""
+        if self.state == SlotState.FIXING and len(self.enemies) > 0:
             enemies = self.enemies.copy()
             self.clear()
             return enemies
@@ -125,9 +139,9 @@ class Slot:
         """Check if slot is empty"""
         return self.state == SlotState.EMPTY
     
-    def is_anchored(self):
-        """Check if slot has anchored enemy"""
-        return self.state == SlotState.ANCHORED
+    def is_fixing(self):
+        """Check if slot has enemy fixing"""
+        return self.state == SlotState.FIXING
 
 
 class LineFinal:
@@ -151,7 +165,6 @@ class LineFinal:
                 {"time_minutes": 12, "slots": 18}
             ],
             "fix_delay_ms": 900,
-            "dot_per_slot": 2.0,
             "knockback_px": 60,
             "max_slots": 20,
             "field_width": 360,  # REDUCED playable field width (even smaller for closer walls!)
@@ -186,7 +199,6 @@ class LineFinal:
         
         # Slot properties
         self.fix_delay_ms = self.config["fix_delay_ms"]
-        self.dot_per_slot = self.config["dot_per_slot"]
         self.knockback_px = self.config["knockback_px"]
         
         # Visual slot size (changes with zoom out - smaller as slots increase)
@@ -269,6 +281,9 @@ class LineFinal:
         
         Args:
             dt: Delta time in seconds
+        
+        Returns:
+            List of tuples (enemy, damage) for enemies that self-destructed
         """
         # Update phase time
         self.phase_time += dt
@@ -276,9 +291,13 @@ class LineFinal:
         # Check for slot progression
         self._check_progression()
         
-        # Update all slots
+        # Update all slots and collect self-destructed enemies
+        self_destructed_enemies = []
         for slot in self.slots:
-            slot.update(dt)
+            slot_destructed = slot.update(dt)
+            self_destructed_enemies.extend(slot_destructed)
+        
+        return self_destructed_enemies
     
     def _check_progression(self):
         """Check if slots should expand based on progression config"""
@@ -301,15 +320,16 @@ class LineFinal:
         Args:
             new_count: New number of slots
         """
-        # Save current anchored enemies with their slot positions
-        anchored_data = []
+        # Save current fixing enemies with their slot positions
+        fixing_data = []
         for slot in self.slots:
-            if slot.is_anchored() and len(slot.enemies) > 0:
+            if slot.is_fixing() and len(slot.enemies) > 0:
                 for enemy in slot.enemies:
                     if enemy and enemy.is_alive():
-                        anchored_data.append({
+                        fixing_data.append({
                             "enemy": enemy,
                             "slot_index": slot.slot_id,
+                            "fix_timer": slot.fix_timer,  # Preserve fixing progress
                             "relative_pos": slot.slot_id / max(1, len(self.slots) - 1)  # Relative position 0-1
                         })
         
@@ -319,12 +339,13 @@ class LineFinal:
         # Recreate slots (this applies zoom out - slots get smaller, field width stays same)
         self._create_slots()
         
-        # Reassign anchored enemies to corresponding slot positions
-        for data in anchored_data:
+        # Reassign fixing enemies to corresponding slot positions
+        for data in fixing_data:
             enemy = data["enemy"]
             if enemy and enemy.is_alive():
                 old_index = data["slot_index"]
                 relative_pos = data.get("relative_pos", 0)
+                fix_timer = data.get("fix_timer", 0)
                 
                 # Map old position to new position (maintain relative position)
                 new_index = int(relative_pos * (len(self.slots) - 1))
@@ -332,14 +353,16 @@ class LineFinal:
                 
                 if new_index < len(self.slots):
                     new_slot = self.slots[new_index]
-                    if new_slot.is_empty() or enemy in new_slot.enemies:
-                        # Manually anchor in new slot
-                        new_slot.state = SlotState.ANCHORED
+                    if new_slot.is_empty():
+                        # Manually set fixing state in new slot
+                        new_slot.state = SlotState.FIXING
                         new_slot.add_enemy(enemy)
+                        new_slot.fix_timer = fix_timer  # Restore fixing progress
                         # Position enemy in center of new slot
                         center_x, center_y = new_slot.get_center()
                         enemy.x = center_x
                         enemy.y = center_y
+                        enemy.is_fixing = True
                         
                         # Update enemy size to match new slot size (scale)
                         if hasattr(enemy, 'update_size_from_scale'):
@@ -449,8 +472,8 @@ class LineFinal:
         if not enemy.is_alive():
             return False
         
-        # If already fixing or anchored, don't check again
-        if getattr(enemy, 'is_fixing', False) or getattr(enemy, 'is_anchored', False):
+        # If already fixing, don't check again
+        if getattr(enemy, 'is_fixing', False):
             return True
         
         # Check if enemy Y position is at or past line final
@@ -474,11 +497,11 @@ class LineFinal:
         return False
     
     def dislodge_enemy(self, enemy):
-        """Dislodge enemy from slots when hit by projectile"""
+        """Dislodge enemy from slots when hit by projectile while fixing"""
         dislodged = False
         for slot in self.slots:
             if enemy in slot.enemies:
-                if slot.is_anchored():
+                if slot.is_fixing():
                     enemies = slot.dislodge()
                     if enemies:
                         dislodged = True
@@ -486,11 +509,9 @@ class LineFinal:
                         import math
                         for e in enemies:
                             if e.is_alive():
-                                # Reset fixing/anchored state
+                                # Reset fixing state
                                 if hasattr(e, 'is_fixing'):
                                     e.is_fixing = False
-                                if hasattr(e, 'is_anchored'):
-                                    e.is_anchored = False
                                 
                                 center_x = self.field_width / 2
                                 center_y = self.field_height / 2
@@ -503,7 +524,7 @@ class LineFinal:
                                     e.x += knockback_x
                                     e.y += knockback_y
                 else:
-                    # Remove from slot if not anchored
+                    # Remove from slot if not fixing
                     slot.remove_enemy(enemy)
                     # Reset fixing state if removing
                     if hasattr(enemy, 'is_fixing'):
@@ -511,18 +532,9 @@ class LineFinal:
         
         return dislodged
     
-    def get_total_dot(self):
-        """Get total DoT per second from all anchored slots"""
-        anchored_count = sum(1 for slot in self.slots if slot.is_anchored())
-        return anchored_count * self.dot_per_slot
-    
-    def get_anchored_count(self):
-        """Get number of anchored slots"""
-        return sum(1 for slot in self.slots if slot.is_anchored())
-    
     def get_fixing_count(self):
-        """Get number of slots in fixing state"""
-        return sum(1 for slot in self.slots if slot.state == SlotState.FIXING)
+        """Get number of slots with enemies fixing"""
+        return sum(1 for slot in self.slots if slot.is_fixing())
     
     def draw(self, surface):
         """

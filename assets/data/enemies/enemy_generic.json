@@ -4,7 +4,6 @@
   "speed": 80,
   "size": 20,
   "fix_delay_ms": 600,
-  "dot_contrib": 1.0,
   "damage": 1,
   "color": [255, 0, 0],
   "sprite": "placeholder_circle"

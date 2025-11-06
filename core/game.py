@@ -62,7 +62,6 @@ class Game:
                 "speed": 80,
                 "size": 20,
                 "fix_delay_ms": 600,
-                "dot_contrib": 1.0,
                 "damage": 1
             })
         
@@ -248,7 +247,22 @@ class Game:
         
         # Update Line Final system
         old_slots = self.line_final.current_slots
-        self.line_final.update(dt)
+        self_destructed_enemies = self.line_final.update(dt)
+        
+        # Apply damage to player from enemies that self-destructed
+        total_damage = 0
+        for enemy, damage in self_destructed_enemies:
+            total_damage += damage
+            # Enemy is already killed by line_final, just collect damage
+        
+        if total_damage > 0:
+            self.player.health -= total_damage
+            # Clamp health to minimum 0
+            if self.player.health < 0:
+                self.player.health = 0
+            # Check for game over
+            if self.player.health <= 0:
+                self.state = GameState.GAME_OVER
         
         # Check if slots expanded (zoom out effect)
         if self.line_final.current_slots != old_slots:
@@ -358,8 +372,8 @@ class Game:
             if projectile.state == "active":
                 hit_enemy, enemy_died = self.projectile_handler.check_enemy_collision(projectile, self.enemies)
                 if hit_enemy:
-                    # If enemy was anchored, dislodge it
-                    if hit_enemy.is_alive():
+                    # If enemy was fixing, dislodge it (before it self-destructs)
+                    if hit_enemy.is_alive() and getattr(hit_enemy, 'is_fixing', False):
                         self.line_final.dislodge_enemy(hit_enemy)
             
             # Remove collected projectiles
