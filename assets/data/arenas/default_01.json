@@ -1,0 +1,39 @@
+{
+  "arena_id": "default_01",
+  "width": 1280,
+  "height": 720,
+  "line_final": {
+    "slots_initial": 6,
+    "slots_progression": [
+      {
+        "time_minutes": 0,
+        "slots": 6
+      },
+      {
+        "time_minutes": 3,
+        "slots": 9
+      },
+      {
+        "time_minutes": 6,
+        "slots": 12
+      },
+      {
+        "time_minutes": 9,
+        "slots": 15
+      },
+      {
+        "time_minutes": 12,
+        "slots": 18
+      }
+    ],
+    "fix_delay_ms": 900,
+    "dot_per_slot": 2.0,
+    "knockback_px": 60,
+    "max_slots": 30,
+    "field_width": 360,
+    "field_height": 680,
+    "screen_width": 1280,
+    "screen_height": 720
+  }
+}
+

@@ -1,0 +1,13 @@
+{
+  "id": "orb_basic",
+  "dano": 8,
+  "vel": 620,
+  "radius": 8,
+  "restitution": 0.9,
+  "bounce_max": 8,
+  "knockback_px": 60,
+  "color": [255, 255, 255],
+  "return_speed": 10,
+  "return_distance": 30
+}
+
