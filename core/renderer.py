@@ -107,15 +107,16 @@ class Renderer:
         
         return field_surface, offset_x, offset_y
     
-    def draw_hud(self, player, progression_system, line_final, auto_attack_enabled):
+    def draw_hud(self, player, progression_system, line_final, auto_attack_enabled, wave_manager=None):
         """
-        Draw HUD elements (HP, EXP, Level, Coins)
+        Draw HUD elements (HP, EXP, Level, Coins, Wave)
         
         Args:
             player: Player object
             progression_system: ProgressionSystem instance
             line_final: LineFinal system
             auto_attack_enabled: Whether auto-attack is enabled
+            wave_manager: WaveManager instance (optional)
         """
         # Font for HUD
         font_small = pygame.font.Font(None, 24)
@@ -191,8 +192,15 @@ class Renderer:
         slots_surface = font_tiny.render(slots_text, True, (255, 100, 100))
         self.screen.blit(slots_surface, (hud_x, line_final_y))
         
-        # 6. Auto-Attack indicator
-        auto_attack_y = hud_y + line_height * 5
+        # 6. Wave counter
+        wave_y = hud_y + line_height * 5
+        if wave_manager:
+            wave_text = f"Wave: {wave_manager.get_current_wave()}"
+            wave_surface = font_small.render(wave_text, True, (255, 150, 0))
+            self.screen.blit(wave_surface, (hud_x, wave_y))
+        
+        # 7. Auto-Attack indicator
+        auto_attack_y = hud_y + line_height * 6
         auto_text = f"Auto-Attack: {'ON [SPACE]' if auto_attack_enabled else 'OFF [SPACE]'}"
         auto_color = (0, 255, 0) if auto_attack_enabled else (128, 128, 128)
         auto_surface = font_tiny.render(auto_text, True, auto_color)

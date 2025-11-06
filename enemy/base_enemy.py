@@ -91,6 +91,14 @@ class BaseEnemy(HealthEntity):
         if self.is_fixing or self.is_anchored:
             return  # Don't move when fixing/anchored
         
+        # If wave is still spawning, maintain spawn Y to keep alignment
+        # This ensures all enemies in a wave stay on the same horizontal line
+        if hasattr(self, 'wave_is_spawning') and self.wave_is_spawning:
+            # Keep Y at spawn position until wave finishes spawning
+            if hasattr(self, 'wave_spawn_y'):
+                self.y = self.wave_spawn_y
+            return  # Don't move vertically while wave is spawning
+        
         # Move toward line final (or player if no target)
         if self.target_y is not None:
             # Move toward line final (straight down)
@@ -106,19 +114,11 @@ class BaseEnemy(HealthEntity):
             self.y += self.speed * dt
         
         # Snap to assigned slot X position (grid-based, prevents overlap)
+        # This ensures enemies always stay aligned horizontally in their slots
         if self.snap_to_slot and self.assigned_slot_x is not None:
-            # Smoothly move toward slot X position
-            dx = self.assigned_slot_x - self.x
-            if abs(dx) > 1.0:  # Only adjust if not already at position
-                # Move toward slot position (snap speed)
-                snap_speed = self.speed * 2.0  # Faster snap to maintain grid
-                max_move = snap_speed * dt
-                if abs(dx) > max_move:
-                    self.x += max_move if dx > 0 else -max_move
-                else:
-                    self.x = self.assigned_slot_x
-            else:
-                self.x = self.assigned_slot_x
+            # Always snap to slot position immediately to maintain alignment
+            # This prevents enemies from drifting horizontally
+            self.x = self.assigned_slot_x
     
     def set_size_from_slot_size(self, slot_size):
         """

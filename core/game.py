@@ -11,6 +11,7 @@ from core.input import InputHandler
 from core.renderer import Renderer
 from core.progression import ProgressionSystem
 from core.projectile_handler import ProjectileHandler
+from core.wave_manager import WaveManager
 from player.player import Player
 from projectile.projectile_factory import ProjectileFactory
 from enemy.enemy_factory import EnemyFactory
@@ -109,6 +110,7 @@ class Game:
         self.renderer = Renderer(self.screen)
         self.progression_system = ProgressionSystem()
         self.projectile_handler = ProjectileHandler(self.line_final)
+        self.wave_manager = WaveManager(self.enemy_factory, self.line_final)
         
         # Disparo cooldown (450ms conforme GDD)
         self.fire_cooldown_ms = 450
@@ -123,11 +125,8 @@ class Game:
         # Update player scale initially
         self._update_player_scale()
         
-        # Spawn initial enemies for testing
-        self.spawn_test_enemies()
-        
-        # Update enemy sizes based on current slot size
-        self._update_all_enemy_sizes()
+        # Wave system will handle enemy spawning
+        # No initial enemies - waves will start automatically
     
     def handle_events(self):
         """Handle all input events"""
@@ -152,38 +151,6 @@ class Game:
         """Reset game from game over state"""
         self.reset_game()
         self.state = GameState.RUNNING
-    
-    def spawn_test_enemies(self):
-        """Spawn some test enemies using factory - positioned in slots, starting outside screen"""
-        # Get current field size
-        field_width, field_height = self.line_final.get_playable_field_size()
-        
-        # Get current slot size for enemy sizing
-        slot_size = self.line_final.get_visual_slot_size()
-        current_slots = self.line_final.current_slots
-        
-        # Spawn enemies OUTSIDE the screen (above), each in its own slot (no overlap!)
-        # Use slot centers for X positions
-        spawn_slots = [0, 1, 2, 3, 4]  # Use first 5 slots
-        
-        # Spawn enemies above the screen (negative Y or above field_height)
-        # Use a negative Y position to spawn outside the visible area
-        spawn_y = -100  # Spawn 100 pixels above the top of the field
-        
-        for slot_index in spawn_slots:
-            if slot_index >= current_slots:
-                continue
-            
-            # Calculate slot center X position
-            slot_center_x = slot_index * slot_size + slot_size / 2
-            
-            enemy = self.enemy_factory.create_enemy("enemy_generic", slot_center_x, spawn_y)
-            # Set enemy size based on slot size (enemies are squares)
-            enemy.set_size_from_slot_size(slot_size)
-            # Assign slot position to prevent overlap
-            enemy.assigned_slot_x = slot_center_x
-            enemy.snap_to_slot = True
-            self.enemies.append(enemy)
     
     def _update_all_enemy_sizes(self):
         """Update all enemy sizes based on current slot size (zoom out effect)"""
@@ -295,6 +262,13 @@ class Game:
         # Check for continuous shooting (mouse held or auto-attack)
         self.input_handler.check_continuous_shooting(self.state, self.shoot_projectile)
         
+        # Update wave manager and spawn new enemies
+        new_enemies = self.wave_manager.update(dt, self.enemies)
+        self.enemies.extend(new_enemies)
+        # Update sizes of newly spawned enemies
+        if new_enemies:
+            self._update_all_enemy_sizes()
+        
         # Update all enemies (moving toward line final)
         # First pass: assign slots to enemies to prevent overlap
         slot_size = self.line_final.get_visual_slot_size()
@@ -311,11 +285,19 @@ class Game:
                 enemy.assigned_slot_x = slot_index * slot_size + slot_size / 2
         
         # Second pass: check for enemy-enemy collisions and adjust
+        # Only adjust enemies that don't have assigned slots (to maintain alignment)
         for i, enemy1 in enumerate(self.enemies):
             if not enemy1.is_alive():
                 continue
+            # Skip collision adjustment if enemy has assigned slot (maintains alignment)
+            if enemy1.assigned_slot_x is not None:
+                continue
+                
             for enemy2 in self.enemies[i+1:]:
                 if not enemy2.is_alive():
+                    continue
+                # Skip collision adjustment if enemy has assigned slot (maintains alignment)
+                if enemy2.assigned_slot_x is not None:
                     continue
                 
                 # Check if enemies are too close (overlapping)
@@ -325,14 +307,12 @@ class Game:
                 min_distance = enemy1.visual_size + enemy2.visual_size
                 
                 if distance < min_distance and distance > 0:
-                    # Push enemies apart
+                    # Push enemies apart (only if neither has assigned slot)
                     push_factor = (min_distance - distance) / 2.0
                     if dx != 0:
                         push_x = (dx / distance) * push_factor
-                        if enemy1.assigned_slot_x is None:
-                            enemy1.x += push_x
-                        if enemy2.assigned_slot_x is None:
-                            enemy2.x -= push_x
+                        enemy1.x += push_x
+                        enemy2.x -= push_x
         
         # Third pass: update enemy positions
         for enemy in self.enemies[:]:  # Use slice to iterate over copy
@@ -432,7 +412,7 @@ class Game:
         # Draw HUD (on screen, not on field surface)
         self.renderer.draw_hud(
             self.player, self.progression_system, self.line_final,
-            self.input_handler.auto_attack_enabled
+            self.input_handler.auto_attack_enabled, self.wave_manager
         )
     
     def reset_game(self):
@@ -483,7 +463,9 @@ class Game:
         # Update player scale
         self._update_player_scale()
         
-        self.spawn_test_enemies()
+        # Reset wave manager
+        self.wave_manager.reset()
+        
         self.last_fire_time = 0
     
     def run(self):
