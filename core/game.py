@@ -12,6 +12,7 @@ from core.renderer import Renderer
 from core.progression import ProgressionSystem
 from core.projectile_handler import ProjectileHandler
 from core.wave_manager import WaveManager
+from core.managers.entity_manager import EntityManager
 from player.base_player import BasePlayer
 from player.player_factory import PlayerFactory
 from projectile.projectile_factory import ProjectileFactory
@@ -137,6 +138,11 @@ class Game:
         self.renderer = Renderer(self.screen)
         self.progression_system = ProgressionSystem()
         self.projectile_handler = ProjectileHandler(self.line_final)
+        self.entity_manager = EntityManager(
+            self.line_final,
+            self.progression_system,
+            self.projectile_handler
+        )
         
         # Load phase configuration and initialize wave manager
         phase_config = self.config_manager.get_phase("generic_01")
@@ -318,15 +324,7 @@ class Game:
         """Update all enemy sizes based on current slot size (zoom out effect)"""
         slot_size = self.line_final.get_visual_slot_size()
         scale_factor = self.line_final.get_scale_factor()
-        
-        for enemy in self.enemies:
-            if hasattr(enemy, 'set_size_from_slot_size'):
-                # First time: set base size
-                if enemy.base_size is None:
-                    enemy.set_size_from_slot_size(slot_size)
-                else:
-                    # Update based on scale factor
-                    enemy.update_size_from_scale(scale_factor)
+        self.entity_manager.update_enemy_sizes(self.enemies, slot_size, scale_factor)
     
     def _update_player_scale(self):
         """Update player size based on current scale factor"""
@@ -440,8 +438,6 @@ class Game:
         self.player.x = max(player_radius, min(field_width - player_radius, player_x))
         self.player.y = max(player_radius, min(field_height - player_radius, player_y))
         
-        player_pos = self.player.get_position()
-        
         # Check for continuous shooting (mouse held or auto-attack)
         self.input_handler.check_continuous_shooting(self.state, self.shoot_projectile)
         
@@ -452,107 +448,20 @@ class Game:
         if new_enemies:
             self._update_all_enemy_sizes()
         
-        # Update all enemies (moving toward line final)
-        # First pass: assign slots to enemies to prevent overlap
-        slot_size = self.line_final.get_visual_slot_size()
+        # Update all entities using EntityManager
+        update_results = self.entity_manager.update(
+            self.enemies,
+            self.projectiles,
+            self.player,
+            dt,
+            field_width,
+            field_height
+        )
         
-        for enemy in self.enemies[:]:  # Use slice to iterate over copy
-            if not enemy.is_alive():
-                continue
-            
-            # If enemy doesn't have assigned slot, assign one based on current X position
-            if enemy.assigned_slot_x is None:
-                # Calculate slot position from X coordinate (snap to nearest slot)
-                slot_index = int(enemy.x / slot_size)
-                slot_index = max(0, min(slot_index, self.line_final.current_slots - 1))
-                enemy.assigned_slot_x = slot_index * slot_size + slot_size / 2
-        
-        # Second pass: check for enemy-enemy collisions and adjust
-        # Only adjust enemies that don't have assigned slots (to maintain alignment)
-        for i, enemy1 in enumerate(self.enemies):
-            if not enemy1.is_alive():
-                continue
-            # Skip collision adjustment if enemy has assigned slot (maintains alignment)
-            if enemy1.assigned_slot_x is not None:
-                continue
-                
-            for enemy2 in self.enemies[i+1:]:
-                if not enemy2.is_alive():
-                    continue
-                # Skip collision adjustment if enemy has assigned slot (maintains alignment)
-                if enemy2.assigned_slot_x is not None:
-                    continue
-                
-                # Check if enemies are too close (overlapping)
-                dx = enemy1.x - enemy2.x
-                dy = enemy1.y - enemy2.y
-                distance = math.sqrt(dx * dx + dy * dy)
-                min_distance = enemy1.visual_size + enemy2.visual_size
-                
-                if distance < min_distance and distance > 0:
-                    # Push enemies apart (only if neither has assigned slot)
-                    push_factor = (min_distance - distance) / 2.0
-                    if dx != 0:
-                        push_x = (dx / distance) * push_factor
-                        enemy1.x += push_x
-                        enemy2.x -= push_x
-        
-        # Third pass: update enemy positions
-        for enemy in self.enemies[:]:  # Use slice to iterate over copy
-            # Line final Y position (where slots are, at bottom)
-            line_y = self.line_final.line_y
-            enemy.update(dt, line_y, enemy.assigned_slot_x)
-            
-            # Keep enemies within field bounds
-            if enemy.x < enemy.visual_size / 2:
-                enemy.x = enemy.visual_size / 2
-            elif enemy.x > field_width - enemy.visual_size / 2:
-                enemy.x = field_width - enemy.visual_size / 2
-            
-            # Check if enemy reached line final
-            if enemy.is_alive():
-                self.line_final.check_enemy_at_line(enemy)
-            
-            # Remove dead enemies
-            if not enemy.is_alive():
-                # Spawn pickups when enemy dies
-                enemy_x, enemy_y = enemy.get_position()
-                self.progression_system.spawn_pickups_on_enemy_death(enemy_x, enemy_y)
-                
-                # Remove from line final if anchored
-                self.line_final.dislodge_enemy(enemy)
+        # Remove dead enemies from list
+        for enemy in update_results['dead_enemies']:
+            if enemy in self.enemies:
                 self.enemies.remove(enemy)
-        
-        # Update all projectiles
-        for projectile in self.projectiles[:]:  # Use slice to iterate over copy
-            projectile.update(dt, player_pos)
-            
-            # Check wall collision and ricochet (only for active projectiles)
-            if projectile.state == "active":
-                # Check collision with walls (including line final)
-                self.projectile_handler.check_wall_collision(projectile, field_width, field_height)
-                
-                # Check if projectile passed close to player
-                self.projectile_handler.check_near_player(projectile, player_pos)
-            
-            # Check projectile-enemy collision
-            if projectile.state == "active":
-                hit_enemy, enemy_died = self.projectile_handler.check_enemy_collision(projectile, self.enemies)
-                if hit_enemy:
-                    # If enemy was fixing, dislodge it (before it self-destructs)
-                    if hit_enemy.is_alive() and getattr(hit_enemy, 'is_fixing', False):
-                        self.line_final.dislodge_enemy(hit_enemy)
-            
-            # Remove collected projectiles
-            if projectile.is_collected():
-                self.projectiles.remove(projectile)
-            
-            # Remove projectiles that go way off field (safety measure)
-            # Use field coordinates, not screen coordinates!
-            margin = 200
-            if (projectile.x < -margin or projectile.x > field_width + margin or
-                projectile.y < -margin or projectile.y > field_height + margin):
-                self.projectiles.remove(projectile)
         
         # Update pickups
         self.progression_system.update_pickups(dt)
