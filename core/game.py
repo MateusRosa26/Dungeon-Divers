@@ -12,7 +12,8 @@ from core.renderer import Renderer
 from core.progression import ProgressionSystem
 from core.projectile_handler import ProjectileHandler
 from core.wave_manager import WaveManager
-from player.player import Player
+from player.base_player import BasePlayer
+from player.player_factory import PlayerFactory
 from projectile.projectile_factory import ProjectileFactory
 from enemy.enemy_factory import EnemyFactory
 from line_final.line_final import LineFinal
@@ -43,6 +44,34 @@ class Game:
         # Factories
         self.projectile_factory = ProjectileFactory()
         self.enemy_factory = EnemyFactory()
+        self.player_factory = PlayerFactory()
+        
+        # Character selection
+        self.selected_character_id = None
+        self.available_characters = self.player_factory.get_available_characters()
+        if not self.available_characters:
+            # Register default characters if none loaded
+            self.player_factory.register_config("warrior", {
+                "id": "warrior",
+                "name": "Warrior",
+                "speed": 5,
+                "radius": 20,
+                "color": [0, 100, 255],
+                "max_health": 150,
+                "fire_cooldown_ms": 450,
+                "default_projectile_type": "orb_basic"
+            })
+            self.player_factory.register_config("mage", {
+                "id": "mage",
+                "name": "Mage",
+                "speed": 7,
+                "radius": 18,
+                "color": [255, 100, 255],
+                "max_health": 80,
+                "fire_cooldown_ms": 350,
+                "default_projectile_type": "orb_basic"
+            })
+            self.available_characters = self.player_factory.get_available_characters()
         
         # Register default projectile if no config loaded
         if "orb_basic" not in self.projectile_factory.configs:
@@ -73,11 +102,11 @@ class Game:
             line_config = arena_config["line_final"].copy()
             line_config["screen_width"] = SCREEN_WIDTH
             line_config["screen_height"] = SCREEN_HEIGHT
-            # Use reduced field size (not full screen!)
+            # Use increased field size for better game pace
             if "field_width" not in line_config:
-                line_config["field_width"] = 360  # Even smaller width
+                line_config["field_width"] = 500  # Increased width
             if "field_height" not in line_config:
-                line_config["field_height"] = 680  # Use almost full screen height
+                line_config["field_height"] = 900  # Increased height for longer enemy travel time
             self.line_final = LineFinal(line_config)
         else:
             # Default config if no arena loaded - REDUCED area
@@ -89,8 +118,8 @@ class Game:
                     {"time_minutes": 6, "slots": 12},
                     {"time_minutes": 9, "slots": 15}
                 ],
-                "field_width": 360,  # Even smaller width
-                "field_height": 680,  # Use almost full screen height
+                "field_width": 500,  # Increased width
+                "field_height": 900,  # Increased height for longer enemy travel time
                 "screen_width": SCREEN_WIDTH,
                 "screen_height": SCREEN_HEIGHT
             })
@@ -98,11 +127,8 @@ class Game:
         # Playable field size (from line final)
         self.field_width, self.field_height = self.line_final.get_playable_field_size()
         
-        # Game objects
-        # Position player at center of field (bottom half, above line final)
-        player_start_x = self.field_width / 2
-        player_start_y = self.field_height * 0.75  # 75% down the field
-        self.player = Player(player_start_x, player_start_y)
+        # Game objects (player will be created after character selection)
+        self.player = None
         self.projectiles = []
         self.enemies = []
         
@@ -116,29 +142,50 @@ class Game:
         phase_config = self.config_manager.get_phase("generic_01")
         self.wave_manager = WaveManager(self.enemy_factory, self.line_final, phase_config)
         
-        # Disparo cooldown (450ms conforme GDD)
+        # Disparo cooldown (will be set from player config)
         self.fire_cooldown_ms = 450
         self.last_fire_time = 0
         
-        # Default projectile type
+        # Default projectile type (will be set from player config)
         self.default_projectile_type = "orb_basic"
         
-        # Base player size (for scaling) - before scaling
-        self.base_player_radius = self.player.radius
+        # Base player size (for scaling) - will be set after player creation
+        self.base_player_radius = None
         
-        # Update player scale initially
-        self._update_player_scale()
+        # Initialize visual scale for mouse coordinate conversion
+        self.visual_scale = 1.0
+        self.visual_offset_x = 0
+        self.visual_offset_y = 0
         
         # Wave system will handle enemy spawning
         # No initial enemies - waves will start automatically
     
     def handle_events(self):
         """Handle all input events"""
+        # Handle character selection
+        if self.state == GameState.CHARACTER_SELECTION:
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    self.running = False
+                    return
+                elif event.type == pygame.KEYDOWN:
+                    if event.key == pygame.K_ESCAPE:
+                        self.state = GameState.MENU
+                    elif event.key == pygame.K_1 and len(self.available_characters) > 0:
+                        self._select_character(self.available_characters[0])
+                    elif event.key == pygame.K_2 and len(self.available_characters) > 1:
+                        self._select_character(self.available_characters[1])
+                    elif event.key == pygame.K_3 and len(self.available_characters) > 2:
+                        self._select_character(self.available_characters[2])
+                    elif event.key == pygame.K_F11:
+                        self._toggle_fullscreen()
+            return
+        
         result = self.input_handler.handle_events(
             self.state,
             lambda: setattr(self, 'running', False),
             self._toggle_pause,
-            lambda: setattr(self, 'state', GameState.RUNNING),
+            lambda: setattr(self, 'state', GameState.CHARACTER_SELECTION),
             self._reset_from_game_over,
             self.shoot_projectile
         )
@@ -151,6 +198,42 @@ class Game:
         # Handle normal return value
         if isinstance(result, bool):
             self.running = result
+    
+    def _select_character(self, character_id):
+        """Select character and start game"""
+        self.selected_character_id = character_id
+        self._create_player()
+        self.state = GameState.RUNNING
+    
+    def _create_player(self):
+        """Create player from selected character"""
+        if not self.selected_character_id:
+            # Default to first available character
+            if self.available_characters:
+                self.selected_character_id = self.available_characters[0]
+            else:
+                return
+        
+        # Position player at center of field (bottom half, above line final)
+        player_start_x = self.field_width / 2
+        player_start_y = self.field_height * 0.75
+        
+        # Create player using factory
+        self.player = self.player_factory.create_player(
+            self.selected_character_id,
+            player_start_x,
+            player_start_y
+        )
+        
+        # Set game properties from player config
+        self.fire_cooldown_ms = self.player.fire_cooldown_ms
+        self.default_projectile_type = self.player.default_projectile_type
+        
+        # Base player size (for scaling) - before scaling
+        self.base_player_radius = self.player.radius
+        
+        # Update player scale initially
+        self._update_player_scale()
     
     def _toggle_pause(self):
         """Toggle pause state"""
@@ -183,8 +266,8 @@ class Game:
     def _update_screen_dimensions(self, screen_width, screen_height):
         """Update line_final system with new screen dimensions"""
         # Save old field size before updating
-        old_field_width = self.field_width if hasattr(self, 'field_width') else 360
-        old_field_height = self.field_height if hasattr(self, 'field_height') else 680
+        old_field_width = self.field_width if hasattr(self, 'field_width') else 500
+        old_field_height = self.field_height if hasattr(self, 'field_height') else 900
         
         # Get current line_final config
         arena_config = self.config_manager.get_arena("default_01")
@@ -194,9 +277,9 @@ class Game:
             line_config["screen_height"] = screen_height
             # Preserve field dimensions (don't override)
             if "field_width" not in line_config:
-                line_config["field_width"] = 360
+                line_config["field_width"] = 500
             if "field_height" not in line_config:
-                line_config["field_height"] = 680
+                line_config["field_height"] = 900
             # Recreate line_final with new screen dimensions
             self.line_final = LineFinal(line_config)
             # Update screen dimensions in line_final (in case it needs to recalculate offset)
@@ -247,6 +330,8 @@ class Game:
     
     def _update_player_scale(self):
         """Update player size based on current scale factor"""
+        if self.player is None or self.base_player_radius is None:
+            return
         scale_factor = self.line_final.get_scale_factor()
         self.player.radius = self.base_player_radius * scale_factor
     
@@ -260,12 +345,29 @@ class Game:
         # Get mouse position (screen coordinates)
         mouse_screen_x, mouse_screen_y = pygame.mouse.get_pos()
         
-        # Convert mouse position to field coordinates (subtract offset)
-        offset_x, offset_y = self.line_final.get_field_offset()
-        mouse_x = mouse_screen_x - offset_x
-        mouse_y = mouse_screen_y - offset_y
+        # Convert mouse position to field coordinates
+        # Account for visual scaling: convert from visual space to logical space
+        visual_scale = getattr(self, 'visual_scale', 1.0)
+        visual_offset_x = getattr(self, 'visual_offset_x', 0)
+        visual_offset_y = getattr(self, 'visual_offset_y', 0)
+        
+        # Convert from screen coordinates to visual field coordinates
+        mouse_visual_x = mouse_screen_x - visual_offset_x
+        mouse_visual_y = mouse_screen_y - visual_offset_y
+        
+        # Convert from visual field coordinates to logical field coordinates
+        if visual_scale > 0:
+            mouse_x = mouse_visual_x / visual_scale
+            mouse_y = mouse_visual_y / visual_scale
+        else:
+            # Fallback if scale not set yet
+            offset_x, offset_y = self.line_final.get_field_offset()
+            mouse_x = mouse_screen_x - offset_x
+            mouse_y = mouse_screen_y - offset_y
         
         # Get player position (field coordinates)
+        if self.player is None:
+            return
         player_x, player_y = self.player.get_position()
         
         # Calculate angle from player to mouse
@@ -305,7 +407,7 @@ class Game:
             total_damage += damage
             # Enemy is already killed by line_final, just collect damage
         
-        if total_damage > 0:
+        if total_damage > 0 and self.player is not None:
             self.player.health -= total_damage
             # Clamp health to minimum 0
             if self.player.health < 0:
@@ -328,6 +430,8 @@ class Game:
         self._update_player_scale()
         
         # Update player (with field bounds)
+        if self.player is None:
+            return
         self.player.update(dt)
         
         # Keep player within field bounds
@@ -454,10 +558,11 @@ class Game:
         self.progression_system.update_pickups(dt)
         
         # Check player-pickup collision
-        result = self.progression_system.check_player_pickup_collision(self.player)
-        if result['level_up']:
-            # Apply level up benefits to player
-            self.progression_system.apply_level_up_benefits(self.player)
+        if self.player is not None:
+            result = self.progression_system.check_player_pickup_collision(self.player)
+            if result['level_up']:
+                # Apply level up benefits to player
+                self.progression_system.apply_level_up_benefits(self.player)
     
     def render(self):
         """Render everything to the screen"""
@@ -466,6 +571,8 @@ class Game:
         
         if self.state == GameState.MENU:
             self.renderer.render_menu()
+        elif self.state == GameState.CHARACTER_SELECTION:
+            self.renderer.render_character_selection(self.player_factory, self.available_characters)
         elif self.state == GameState.PAUSED:
             self._render_game_view()
             self.renderer.render_pause_overlay()
@@ -480,11 +587,18 @@ class Game:
     
     def _render_game_view(self):
         """Render game view (field + HUD)"""
-        # Render game field
-        field_surface, offset_x, offset_y = self.renderer.render_game_field(
+        # Render game field (only if player exists)
+        if self.player is None:
+            return
+        field_surface, offset_x, offset_y, visual_scale = self.renderer.render_game_field(
             self.line_final, self.enemies, self.projectiles,
             self.progression_system.get_pickups(), self.player
         )
+        
+        # Store visual scale for mouse coordinate conversion
+        self.visual_scale = visual_scale
+        self.visual_offset_x = offset_x
+        self.visual_offset_y = offset_y
         
         # Blit field surface to screen CENTERED
         self.screen.blit(field_surface, (offset_x, offset_y))
@@ -511,9 +625,9 @@ class Game:
             line_config["screen_width"] = SCREEN_WIDTH
             line_config["screen_height"] = SCREEN_HEIGHT
             if "field_width" not in line_config:
-                line_config["field_width"] = 360
+                line_config["field_width"] = 500
             if "field_height" not in line_config:
-                line_config["field_height"] = 680
+                line_config["field_height"] = 900
             self.line_final = LineFinal(line_config)
         else:
             self.line_final = LineFinal({
@@ -523,8 +637,8 @@ class Game:
                     {"time_minutes": 3, "slots": 9},
                     {"time_minutes": 6, "slots": 12}
                 ],
-                "field_width": 360,
-                "field_height": 680,
+                "field_width": 500,
+                "field_height": 900,
                 "screen_width": SCREEN_WIDTH,
                 "screen_height": SCREEN_HEIGHT
             })
@@ -532,16 +646,13 @@ class Game:
         # Update field size
         self.field_width, self.field_height = self.line_final.get_playable_field_size()
         
-        # Reset player at center of field (bottom half)
-        player_start_x = self.field_width / 2
-        player_start_y = self.field_height * 0.75
-        self.player = Player(player_start_x, player_start_y)
-        
-        # Reset base player radius (before scaling)
-        self.base_player_radius = self.player.radius
-        
-        # Update player scale
-        self._update_player_scale()
+        # Reset player (recreate from selected character)
+        if self.selected_character_id:
+            self._create_player()
+        elif self.available_characters:
+            # Default to first character if none selected
+            self.selected_character_id = self.available_characters[0]
+            self._create_player()
         
         # Reload phase configuration and reset wave manager
         phase_config = self.config_manager.get_phase("generic_01")

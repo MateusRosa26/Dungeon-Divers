@@ -1,0 +1,12 @@
+{
+  "id": "warrior",
+  "name": "Warrior",
+  "speed": 5,
+  "radius": 20,
+  "color": [0, 100, 255],
+  "max_health": 150,
+  "fire_cooldown_ms": 450,
+  "default_projectile_type": "orb_basic",
+  "description": "Tank character with high HP and standard speed"
+}
+

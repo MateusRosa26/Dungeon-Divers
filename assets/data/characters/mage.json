@@ -1,0 +1,12 @@
+{
+  "id": "mage",
+  "name": "Mage",
+  "speed": 7,
+  "radius": 18,
+  "color": [255, 100, 255],
+  "max_health": 80,
+  "fire_cooldown_ms": 350,
+  "default_projectile_type": "orb_basic",
+  "description": "Fast character with lower HP but faster attacks"
+}
+

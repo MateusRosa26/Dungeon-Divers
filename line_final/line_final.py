@@ -167,8 +167,8 @@ class LineFinal:
             "fix_delay_ms": 900,
             "knockback_px": 60,
             "max_slots": 20,
-            "field_width": 360,  # REDUCED playable field width (even smaller for closer walls!)
-            "field_height": 680,  # Use almost full screen height (vertical fill)
+            "field_width": 500,  # Increased playable field width for better game pace
+            "field_height": 900,  # Increased height so enemies take longer to reach line final
             "screen_width": 1280,  # Screen width (for centering)
             "screen_height": 720  # Screen height (for centering)
         }

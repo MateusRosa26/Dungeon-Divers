@@ -29,8 +29,8 @@
     "fix_delay_ms": 900,
     "knockback_px": 60,
     "max_slots": 30,
-    "field_width": 360,
-    "field_height": 680,
+    "field_width": 500,
+    "field_height": 900,
     "screen_width": 1280,
     "screen_height": 720
   }

@@ -30,8 +30,65 @@ class Renderer:
         self.screen.blit(text, text_rect)
         
         font_small = pygame.font.Font(None, 36)
-        instruction = font_small.render("Press ENTER to start | F11 for Fullscreen", True, (200, 200, 200))
+        instruction = font_small.render("Press ENTER to select character | F11 for Fullscreen", True, (200, 200, 200))
         inst_rect = instruction.get_rect(center=(screen_width // 2, screen_height // 2 + 50))
+        self.screen.blit(instruction, inst_rect)
+    
+    def render_character_selection(self, player_factory, available_characters):
+        """Render character selection screen"""
+        screen_width, screen_height = self.get_screen_size()
+        
+        # Title
+        font_large = pygame.font.Font(None, 64)
+        title = font_large.render("Select Character", True, (255, 255, 255))
+        title_rect = title.get_rect(center=(screen_width // 2, 80))
+        self.screen.blit(title, title_rect)
+        
+        # Character list
+        font_medium = pygame.font.Font(None, 36)
+        font_small = pygame.font.Font(None, 24)
+        
+        start_y = 200
+        spacing = 120
+        
+        for i, char_id in enumerate(available_characters):
+            config = player_factory.get_config(char_id)
+            if not config:
+                continue
+            
+            y_pos = start_y + i * spacing
+            
+            # Character name and key
+            key_text = f"[{i+1}] {config.get('name', char_id)}"
+            key_surface = font_medium.render(key_text, True, (255, 255, 0))
+            key_rect = key_surface.get_rect(center=(screen_width // 2, y_pos))
+            self.screen.blit(key_surface, key_rect)
+            
+            # Character stats
+            stats = []
+            stats.append(f"HP: {config.get('max_health', 100)}")
+            stats.append(f"Speed: {config.get('speed', 5)}")
+            stats.append(f"Cooldown: {config.get('fire_cooldown_ms', 450)}ms")
+            
+            if 'description' in config:
+                stats.append(config['description'])
+            
+            stats_text = " | ".join(stats)
+            stats_surface = font_small.render(stats_text, True, (200, 200, 200))
+            stats_rect = stats_surface.get_rect(center=(screen_width // 2, y_pos + 30))
+            self.screen.blit(stats_surface, stats_rect)
+            
+            # Visual preview (colored circle)
+            color = config.get('color', [255, 255, 255])
+            if isinstance(color, list):
+                color = tuple(color)
+            preview_x = screen_width // 2 - 200
+            pygame.draw.circle(self.screen, color, (preview_x, y_pos), config.get('radius', 20))
+        
+        # Instructions
+        instruction_y = screen_height - 80
+        instruction = font_small.render("Press 1-3 to select | ESC to go back", True, (150, 150, 150))
+        inst_rect = instruction.get_rect(center=(screen_width // 2, instruction_y))
         self.screen.blit(instruction, inst_rect)
     
     def render_pause_overlay(self):
@@ -67,7 +124,7 @@ class Renderer:
     
     def render_game_field(self, line_final, enemies, projectiles, pickups, player):
         """
-        Render game field (playable area)
+        Render game field (playable area) with visual perspective scaling
         
         Args:
             line_final: LineFinal system
@@ -79,41 +136,68 @@ class Renderer:
         Returns:
             tuple: (field_surface, offset_x, offset_y)
         """
-        # Get current playable field size
+        # Get current playable field size (logical/physical size)
         field_width, field_height = line_final.get_playable_field_size()
         
-        # Get offset to center field on screen
-        offset_x, offset_y = line_final.get_field_offset()
+        # Calculate visual scale to fit field on screen with perspective effect
+        # This allows larger physical field while maintaining visual fit
+        screen_width, screen_height = self.get_screen_size()
         
-        # Create a surface for the playable field
-        field_surface = pygame.Surface((field_width, field_height))
+        # Calculate scale to fit field on screen (with some margin for HUD)
+        # Use 90% of screen height to leave space for HUD
+        available_height = screen_height * 0.9
+        available_width = screen_width * 0.95  # Leave some margin on sides
+        
+        scale_x = available_width / field_width if field_width > 0 else 1.0
+        scale_y = available_height / field_height if field_height > 0 else 1.0
+        
+        # Use the smaller scale to maintain aspect ratio
+        visual_scale = min(scale_x, scale_y, 1.0)  # Don't scale up, only down
+        
+        # Calculate visual field size (scaled down for perspective)
+        visual_field_width = int(field_width * visual_scale)
+        visual_field_height = int(field_height * visual_scale)
+        
+        # Create a surface for the playable field at full size (for rendering)
+        field_surface_full = pygame.Surface((field_width, field_height))
         # Use a slightly lighter background for better visibility
-        field_surface.fill((20, 20, 30))  # Dark blue-gray instead of pure black
+        field_surface_full.fill((20, 20, 30))  # Dark blue-gray instead of pure black
         
         # Draw line final slots first (behind everything - includes walls)
-        line_final.draw(field_surface)
+        line_final.draw(field_surface_full)
         
         # Draw enemies (only if within field bounds)
         for enemy in enemies:
             if line_final.is_point_in_field(enemy.x, enemy.y):
-                enemy.draw(field_surface)
+                enemy.draw(field_surface_full)
         
         # Draw projectiles (always draw, even if slightly outside field)
         for projectile in projectiles:
             # Always draw projectiles (they handle their own visibility)
-            projectile.draw(field_surface)
+            projectile.draw(field_surface_full)
         
         # Draw pickups
         for pickup in pickups:
             if line_final.is_point_in_field(pickup.x, pickup.y):
-                pickup.draw(field_surface)
+                pickup.draw(field_surface_full)
         
         # Draw player (only if within field bounds)
         player_x, player_y = player.get_position()
         if line_final.is_point_in_field(player_x, player_y):
-            player.draw(field_surface)
+            player.draw(field_surface_full)
         
-        return field_surface, offset_x, offset_y
+        # Scale down the field surface for visual perspective effect
+        if visual_scale < 1.0:
+            field_surface = pygame.transform.scale(field_surface_full, 
+                                                  (visual_field_width, visual_field_height))
+        else:
+            field_surface = field_surface_full
+        
+        # Calculate offset to center scaled field on screen
+        offset_x = (screen_width - visual_field_width) / 2
+        offset_y = (screen_height - visual_field_height) / 2
+        
+        return field_surface, offset_x, offset_y, visual_scale
     
     def draw_hud(self, player, progression_system, line_final, auto_attack_enabled, wave_manager=None):
         """
