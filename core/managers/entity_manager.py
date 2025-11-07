@@ -21,7 +21,8 @@ class EntityManager:
         self.projectile_manager = ProjectileManager(line_final, projectile_handler)
         self.line_final = line_final
     
-    def update(self, enemies, projectiles, player, dt, field_width, field_height):
+    def update(self, enemies, projectiles, player, dt, field_width, field_height, 
+              projectile_attack_map=None):
         """
         Update all entities
         
@@ -32,6 +33,7 @@ class EntityManager:
             dt: Delta time
             field_width: Field width
             field_height: Field height
+            projectile_attack_map: Dict mapping projectile_id to attack_id (optional)
         
         Returns:
             dict with update results:
@@ -49,9 +51,13 @@ class EntityManager:
         for enemy in dead_enemies:
             self.enemy_manager.handle_enemy_death(enemy)
         
+        # Get attack system from player if available
+        attack_system = player.attack_system if player and hasattr(player, 'attack_system') else None
+        
         # Update projectiles
         enemies_killed_by_projectiles = self.projectile_manager.update_projectiles(
-            projectiles, enemies, player_pos, dt, field_width, field_height
+            projectiles, enemies, player_pos, dt, field_width, field_height,
+            projectile_attack_map, attack_system
         )
         
         return {

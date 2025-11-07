@@ -7,6 +7,16 @@
   "max_health": 150,
   "fire_cooldown_ms": 450,
   "default_projectile_type": "orb_basic",
-  "description": "Tank character with high HP and standard speed"
+  "description": "Tank character with high HP and standard speed",
+  "attacks": [
+    {
+      "id": "primary",
+      "name": "Power Strike",
+      "projectile_type": "orb_basic",
+      "cooldown_ms": 500,
+      "max_projectiles": 1,
+      "projectile_color": [0, 150, 255]
+    }
+  ]
 }
 

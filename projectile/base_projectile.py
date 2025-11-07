@@ -39,8 +39,13 @@ class BaseProjectile(Entity):
         
         config = default_config
         
+        # Convert color to tuple if it's a list
+        color = config["color"]
+        if isinstance(color, list):
+            color = tuple(color)
+        
         # Initialize entity
-        super().__init__(x, y, config["radius"], config["color"])
+        super().__init__(x, y, config["radius"], color)
         
         # Projectile attributes
         self.projectile_type = config["id"]

@@ -148,12 +148,13 @@ class Game:
         phase_config = self.config_manager.get_phase("generic_01")
         self.wave_manager = WaveManager(self.enemy_factory, self.line_final, phase_config)
         
-        # Disparo cooldown (will be set from player config)
+        # Legacy support (will be removed when fully migrated to AttackSystem)
         self.fire_cooldown_ms = 450
         self.last_fire_time = 0
-        
-        # Default projectile type (will be set from player config)
         self.default_projectile_type = "orb_basic"
+        
+        # Projectile tracking: map projectile to attack_id
+        self.projectile_attack_map = {}  # {projectile_id: attack_id}
         
         # Base player size (for scaling) - will be set after player creation
         self.base_player_radius = None
@@ -231,7 +232,7 @@ class Game:
             player_start_y
         )
         
-        # Set game properties from player config
+        # Set game properties from player config (legacy support)
         self.fire_cooldown_ms = self.player.fire_cooldown_ms
         self.default_projectile_type = self.player.default_projectile_type
         
@@ -334,10 +335,8 @@ class Game:
         self.player.radius = self.base_player_radius * scale_factor
     
     def shoot_projectile(self):
-        """Shoot a projectile from player toward mouse cursor"""
-        # Check cooldown
-        current_time = pygame.time.get_ticks()
-        if current_time - self.last_fire_time < self.fire_cooldown_ms:
+        """Shoot a projectile from player toward mouse cursor using AttackSystem"""
+        if self.player is None:
             return
         
         # Get mouse position (screen coordinates)
@@ -364,31 +363,22 @@ class Game:
             mouse_y = mouse_screen_y - offset_y
         
         # Get player position (field coordinates)
-        if self.player is None:
-            return
         player_x, player_y = self.player.get_position()
         
-        # Calculate angle from player to mouse
-        dx = mouse_x - player_x
-        dy = mouse_y - player_y
-        
-        # Check if mouse is too close (would cause division by zero)
-        distance = math.sqrt(dx * dx + dy * dy)
-        if distance < 1.0:
-            # Mouse is exactly on player, shoot upward
-            angle = -math.pi / 2
-        else:
-            angle = math.atan2(dy, dx)
-        
-        # Create new projectile using factory
-        projectile = self.projectile_factory.create_projectile(
-            self.default_projectile_type,
-            player_x, player_y, angle
+        # Use AttackSystem to shoot (primary attack)
+        projectile = self.player.attack_system.shoot_primary(
+            player_x, player_y, mouse_x, mouse_y, self.projectile_factory
         )
-        self.projectiles.append(projectile)
         
-        # Update last fire time
-        self.last_fire_time = current_time
+        if projectile:
+            # Track which attack created this projectile
+            projectile_id = id(projectile)
+            # Get the attack_id from the attack that created it
+            # Since we're using shoot_primary, it's always "primary" for now
+            # But we could extend this to support multiple attacks
+            attack_id = "primary"
+            self.projectile_attack_map[projectile_id] = attack_id
+            self.projectiles.append(projectile)
     
     def update(self, dt):
         """Update game logic"""
@@ -455,7 +445,8 @@ class Game:
             self.player,
             dt,
             field_width,
-            field_height
+            field_height,
+            self.projectile_attack_map
         )
         
         # Remove dead enemies from list
@@ -522,10 +513,15 @@ class Game:
         """Reset game state"""
         self.projectiles.clear()
         self.enemies.clear()
+        self.projectile_attack_map.clear()
         
         # Reset modular systems
         self.progression_system.reset()
         self.input_handler.reset()
+        
+        # Reset attack system if player exists
+        if self.player and hasattr(self.player, 'attack_system'):
+            self.player.attack_system.reset()
         
         # Reset line final (REDUCED area)
         arena_config = self.config_manager.get_arena("default_01")

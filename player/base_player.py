@@ -4,6 +4,7 @@ Base player class - extensible for multiple character types
 import pygame
 from core.entities import HealthEntity
 from config.config import PLAYER_SPEED, PLAYER_RADIUS, PLAYER_COLOR
+from player.attacks.attack_system import AttackSystem
 
 
 class BasePlayer(HealthEntity):
@@ -47,8 +48,21 @@ class BasePlayer(HealthEntity):
         self.character_id = config.get("id", "player_default")
         
         # Character-specific attributes (can be extended)
-        self.fire_cooldown_ms = config.get("fire_cooldown_ms", 450)
-        self.default_projectile_type = config.get("default_projectile_type", "orb_basic")
+        self.fire_cooldown_ms = config.get("fire_cooldown_ms", 450)  # Legacy support
+        self.default_projectile_type = config.get("default_projectile_type", "orb_basic")  # Legacy support
+        
+        # Attack System
+        attacks_config = config.get("attacks", None)
+        if attacks_config is None:
+            # Create default attack from legacy config
+            attacks_config = [{
+                "id": "primary",
+                "projectile_type": self.default_projectile_type,
+                "cooldown_ms": self.fire_cooldown_ms,
+                "max_projectiles": config.get("max_projectiles", 1)
+            }]
+        
+        self.attack_system = AttackSystem(attacks_config)
     
     def handle_input(self, keys):
         """
