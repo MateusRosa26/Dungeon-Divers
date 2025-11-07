@@ -14,7 +14,7 @@
       "name": "Power Strike",
       "projectile_type": "orb_basic",
       "cooldown_ms": 500,
-      "max_projectiles": 1,
+      "base_projectiles": 3,
       "projectile_color": [0, 150, 255]
     }
   ]

@@ -1,0 +1,22 @@
+{
+  "id": "fire_orb",
+  "name": "Fire Orb",
+  "type": "new_projectile",
+  "description": "Shoots a burning projectile that deals damage over time to enemies",
+  "config": {
+    "projectile": {
+      "type": "orb_basic",
+      "color": [255, 100, 0]
+    },
+    "attack": {
+      "cooldown_ms": 600,
+      "base_projectiles": 1
+    },
+    "special_behaviors": {
+      "burn": true,
+      "burn_duration": 2.0,
+      "burn_damage": 2
+    }
+  }
+}
+

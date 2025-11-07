@@ -1,0 +1,22 @@
+{
+  "id": "ice_bolt",
+  "name": "Ice Bolt",
+  "type": "new_projectile",
+  "description": "Freezes enemies, slowing them down significantly",
+  "config": {
+    "projectile": {
+      "type": "orb_basic",
+      "color": [100, 200, 255]
+    },
+    "attack": {
+      "cooldown_ms": 700,
+      "base_projectiles": 1
+    },
+    "special_behaviors": {
+      "freeze": true,
+      "freeze_duration": 1.5,
+      "freeze_slow": 0.3
+    }
+  }
+}
+

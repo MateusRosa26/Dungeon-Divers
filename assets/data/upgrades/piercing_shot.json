@@ -1,0 +1,11 @@
+{
+  "id": "piercing_shot",
+  "name": "Piercing Shot",
+  "type": "buff",
+  "description": "Your projectiles now pierce through enemies",
+  "config": {
+    "buff_type": "pierce_enemies",
+    "value": 1
+  }
+}
+

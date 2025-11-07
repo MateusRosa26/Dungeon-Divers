@@ -11,4 +11,5 @@ class GameState(Enum):
     RUNNING = "running"
     PAUSED = "paused"
     GAME_OVER = "game_over"
+    UPGRADE_SELECTION = "upgrade_selection"
 

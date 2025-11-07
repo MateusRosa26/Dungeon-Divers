@@ -297,4 +297,44 @@ class Renderer:
         auto_color = (0, 255, 0) if auto_attack_enabled else (128, 128, 128)
         auto_surface = font_tiny.render(auto_text, True, auto_color)
         self.screen.blit(auto_surface, (hud_x, auto_attack_y))
+        
+        # 8. Attack System Debug Info (projectile counts - additive system)
+        if hasattr(player, 'attack_system'):
+            attacks_y = hud_y + line_height * 7
+            
+            # Show total projectiles (separate normal and special)
+            total_active_normal = player.attack_system.get_total_active_projectiles()
+            total_max_normal = player.attack_system.get_total_max_projectiles()
+            total_active_special = player.attack_system.get_total_active_special_projectiles()
+            total_max_special = player.attack_system.get_total_max_special_projectiles()
+            
+            # Normal projectiles
+            normal_text = f"Normal Projectiles: {total_active_normal}/{total_max_normal}"
+            normal_surface = font_small.render(normal_text, True, (100, 255, 100))
+            self.screen.blit(normal_surface, (hud_x, attacks_y))
+            
+            # Special projectiles
+            special_text = f"Special Projectiles: {total_active_special}/{total_max_special}"
+            special_surface = font_small.render(special_text, True, (255, 150, 255))
+            self.screen.blit(special_surface, (hud_x, attacks_y + 20))
+            
+            # Show individual attacks
+            all_attacks = player.attack_system.get_all_attacks()
+            line_offset = 40  # Start after both counters
+            for i, (attack_id, attack) in enumerate(all_attacks.items()):
+                attack_name = attack.name if hasattr(attack, 'name') else attack_id
+                
+                # Determine which counter to show based on attack type
+                if attack.is_special:
+                    active_count = attack.active_special_projectile_count
+                    color = (200, 150, 255)  # Purple for special
+                    type_label = "[S]"
+                else:
+                    active_count = attack.active_projectile_count
+                    color = (150, 200, 255)  # Blue for normal
+                    type_label = "[N]"
+                
+                attack_text = f"  {type_label} {attack_name}: +{attack.base_projectiles} ({active_count} active)"
+                attack_surface = font_tiny.render(attack_text, True, color)
+                self.screen.blit(attack_surface, (hud_x, attacks_y + line_offset + i * 18))
 

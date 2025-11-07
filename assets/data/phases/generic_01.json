@@ -43,12 +43,62 @@
       ]
     },
     {
-      "t": 70,
+      "t": 50,
       "spawn": [
         {
           "type": "enemy_generic",
           "count": 12,
           "interval_ms": 250
+        }
+      ]
+    },
+    {
+      "t": 60,
+      "spawn": [
+        {
+          "type": "enemy_generic",
+          "count": 15,
+          "interval_ms": 200
+        }
+      ]
+    },
+    {
+      "t": 70,
+      "spawn": [
+        {
+          "type": "enemy_generic",
+          "count": 18,
+          "interval_ms": 180
+        }
+      ]
+    },
+    {
+      "t": 75,
+      "spawn": [
+        {
+          "type": "enemy_generic",
+          "count": 20,
+          "interval_ms": 150
+        }
+      ]
+    },
+    {
+      "t": 80,
+      "spawn": [
+        {
+          "type": "enemy_generic",
+          "count": 25,
+          "interval_ms": 120
+        }
+      ]
+    },
+    {
+      "t": 90,
+      "spawn": [
+        {
+          "type": "enemy_generic",
+          "count": 30,
+          "interval_ms": 100
         }
       ]
     }

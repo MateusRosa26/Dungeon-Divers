@@ -2,6 +2,7 @@
 Projectile collision and physics handling
 """
 import math
+import random
 from collision.collision import circle_circle_collision
 
 
@@ -131,13 +132,14 @@ class ProjectileHandler:
                     # Close and moving TOWARD player (coming back) - return
                     projectile.start_return()
     
-    def check_enemy_collision(self, projectile, enemies):
+    def check_enemy_collision(self, projectile, enemies, player=None):
         """
         Check if projectile collides with any enemy - ricochet and prevent multiple hits
         
         Args:
             projectile: Projectile to check
             enemies: List of enemies
+            player: Player instance (for special behaviors)
         
         Returns:
             tuple: (hit_enemy, enemy_died) or (None, False) if no collision
@@ -161,12 +163,50 @@ class ProjectileHandler:
             # Check collision
             if circle_circle_collision(proj_x, proj_y, projectile.radius,
                                       enemy_x, enemy_y, enemy.radius):
+                # Check if projectile has special behaviors
+                is_special = hasattr(projectile, 'special_behaviors') and projectile.special_behaviors
+                
+                # Handle special projectile behaviors
+                if is_special:
+                    # Call special projectile's on_enemy_hit
+                    should_continue = projectile.on_enemy_hit(enemy, player)
+                    
+                    # Apply area damage if applicable
+                    if hasattr(projectile, 'area_damage_radius') and projectile.area_damage_radius > 0:
+                        area_enemies = projectile.get_area_damage_enemies(enemy, enemies, projectile.area_damage_radius)
+                        for area_enemy in area_enemies:
+                            if id(area_enemy) not in projectile.hit_enemies:
+                                area_enemy.take_damage(projectile.damage * 0.5)  # 50% damage to area
+                                projectile.hit_enemies.add(id(area_enemy))
+                    
+                    # If pierce, don't ricochet and continue
+                    if should_continue:
+                        # Mark enemy as hit but continue
+                        projectile.hit_enemies.add(id(enemy))
+                        projectile.last_hit_time = projectile.lifetime
+                        
+                        # Calculate final damage (apply crit chance if player has buff)
+                        final_damage = projectile.damage
+                        if player and hasattr(player, 'buffs') and 'crit_chance' in player.buffs:
+                            if random.random() < player.buffs['crit_chance']:
+                                final_damage = int(final_damage * 2)  # Double damage on crit
+                        
+                        enemy_died = enemy.take_damage(final_damage)
+                        # Don't ricochet, continue through
+                        return enemy, enemy_died
+                
                 # Mark enemy as hit (prevent multiple hits)
                 projectile.hit_enemies.add(id(enemy))
                 projectile.last_hit_time = projectile.lifetime
                 
+                # Calculate final damage (apply crit chance if player has buff)
+                final_damage = projectile.damage
+                if player and hasattr(player, 'buffs') and 'crit_chance' in player.buffs:
+                    if random.random() < player.buffs['crit_chance']:
+                        final_damage = int(final_damage * 2)  # Double damage on crit
+                
                 # Deal damage to enemy (only once!)
-                enemy_died = enemy.take_damage(projectile.damage)
+                enemy_died = enemy.take_damage(final_damage)
                 
                 # RICOCHET from enemy (don't return, just bounce)
                 self._ricochet_projectile_from_enemy(projectile, enemy_x, enemy_y, enemy.radius)

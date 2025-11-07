@@ -1,0 +1,11 @@
+{
+  "id": "crit_chance",
+  "name": "Critical Strike",
+  "type": "buff",
+  "description": "10% chance to deal double damage",
+  "config": {
+    "buff_type": "crit_chance",
+    "value": 0.10
+  }
+}
+

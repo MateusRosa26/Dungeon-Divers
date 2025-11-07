@@ -14,7 +14,7 @@
       "name": "Magic Bolt",
       "projectile_type": "orb_basic",
       "cooldown_ms": 300,
-      "max_projectiles": 2,
+      "base_projectiles": 4,
       "projectile_color": [255, 100, 255]
     }
   ]

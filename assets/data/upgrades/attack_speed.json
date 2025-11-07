@@ -1,0 +1,11 @@
+{
+  "id": "attack_speed",
+  "name": "Rapid Fire",
+  "type": "buff",
+  "description": "Reduces all attack cooldowns by 15%",
+  "config": {
+    "buff_type": "attack_speed",
+    "value": 0.15
+  }
+}
+

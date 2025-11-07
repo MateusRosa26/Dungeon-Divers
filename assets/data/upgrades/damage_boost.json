@@ -1,0 +1,11 @@
+{
+  "id": "damage_boost",
+  "name": "Damage Boost",
+  "type": "buff",
+  "description": "Increases all projectile damage by 25%",
+  "config": {
+    "buff_type": "damage_multiplier",
+    "value": 0.25
+  }
+}
+

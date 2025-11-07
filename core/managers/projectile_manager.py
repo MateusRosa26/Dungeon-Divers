@@ -43,6 +43,10 @@ class ProjectileManager:
         for projectile in projectiles[:]:  # Use slice to iterate over copy
             projectile.update(dt, player_pos)
             
+            # Update special effects for special projectiles
+            if hasattr(projectile, 'update_special_effects'):
+                projectile.update_special_effects(dt, enemies)
+            
             # Check wall collision and ricochet (only for active projectiles)
             if projectile.state == "active":
                 # Check collision with walls (including line final)
@@ -53,7 +57,10 @@ class ProjectileManager:
             
             # Check projectile-enemy collision
             if projectile.state == "active":
-                hit_enemy, enemy_died = self.projectile_handler.check_enemy_collision(projectile, enemies)
+                # Get player from context (set by EntityManager)
+                player = getattr(self, '_player_context', None)
+                
+                hit_enemy, enemy_died = self.projectile_handler.check_enemy_collision(projectile, enemies, player)
                 if hit_enemy:
                     # If enemy was fixing, dislodge it (before it self-destructs)
                     if hit_enemy.is_alive() and getattr(hit_enemy, 'is_fixing', False):
@@ -75,14 +82,45 @@ class ProjectileManager:
                 projectiles.remove(projectile)
         
         # Notify AttackSystem about collected/removed projectiles
-        if attack_system and projectile_attack_map:
-            for projectile in collected_projectiles + removed_projectiles:
+        if attack_system:
+            for projectile in collected_projectiles:
+                # Get projectile_id first (always needed for map cleanup)
                 projectile_id = id(projectile)
-                attack_id = projectile_attack_map.get(projectile_id)
+                
+                # Try to get attack_id from projectile object first (more reliable)
+                attack_id = getattr(projectile, 'attack_id', None)
+                if not attack_id and projectile_attack_map:
+                    attack_id = projectile_attack_map.get(projectile_id)
+                
                 if attack_id:
-                    attack_system.on_projectile_collected(attack_id)
-                    # Remove from map
-                    if projectile_id in projectile_attack_map:
+                    # Check if this is a special projectile
+                    is_special = hasattr(projectile, 'special_behaviors') and projectile.special_behaviors
+                    if is_special:
+                        attack_system.on_special_projectile_collected(attack_id)
+                    else:
+                        attack_system.on_projectile_collected(attack_id)
+                    # Remove from map if it exists
+                    if projectile_attack_map and projectile_id in projectile_attack_map:
+                        del projectile_attack_map[projectile_id]
+            
+            for projectile in removed_projectiles:
+                # Get projectile_id first (always needed for map cleanup)
+                projectile_id = id(projectile)
+                
+                # Try to get attack_id from projectile object first (more reliable)
+                attack_id = getattr(projectile, 'attack_id', None)
+                if not attack_id and projectile_attack_map:
+                    attack_id = projectile_attack_map.get(projectile_id)
+                
+                if attack_id:
+                    # Check if this is a special projectile
+                    is_special = hasattr(projectile, 'special_behaviors') and projectile.special_behaviors
+                    if is_special:
+                        attack_system.on_special_projectile_removed(attack_id)
+                    else:
+                        attack_system.on_projectile_removed(attack_id)
+                    # Remove from map if it exists
+                    if projectile_attack_map and projectile_id in projectile_attack_map:
                         del projectile_attack_map[projectile_id]
         
         return enemies_killed

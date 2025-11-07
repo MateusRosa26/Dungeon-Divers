@@ -47,34 +47,66 @@ class EnemyManager:
                 enemy.assigned_slot_x = slot_index * slot_size + slot_size / 2
         
         # Second pass: check for enemy-enemy collisions and adjust
-        # Only adjust enemies that don't have assigned slots (to maintain alignment)
+        # Enemies should always collide, even with assigned slots
+        # This prevents overlapping and makes enemies get stuck behind slower ones
         for i, enemy1 in enumerate(enemies):
             if not enemy1.is_alive():
-                continue
-            # Skip collision adjustment if enemy has assigned slot (maintains alignment)
-            if enemy1.assigned_slot_x is not None:
                 continue
                 
             for enemy2 in enemies[i+1:]:
                 if not enemy2.is_alive():
-                    continue
-                # Skip collision adjustment if enemy has assigned slot (maintains alignment)
-                if enemy2.assigned_slot_x is not None:
                     continue
                 
                 # Check if enemies are too close (overlapping)
                 dx = enemy1.x - enemy2.x
                 dy = enemy1.y - enemy2.y
                 distance = math.sqrt(dx * dx + dy * dy)
-                min_distance = enemy1.visual_size + enemy2.visual_size
+                min_distance = (enemy1.visual_size / 2) + (enemy2.visual_size / 2)
                 
                 if distance < min_distance and distance > 0:
-                    # Push enemies apart (only if neither has assigned slot)
-                    push_factor = (min_distance - distance) / 2.0
-                    if dx != 0:
-                        push_x = (dx / distance) * push_factor
-                        enemy1.x += push_x
-                        enemy2.x -= push_x
+                    # Calculate push direction
+                    if distance > 0:
+                        normal_x = dx / distance
+                        normal_y = dy / distance
+                    else:
+                        # If exactly on top of each other, push randomly
+                        normal_x = 1.0
+                        normal_y = 0.0
+                    
+                    # Calculate overlap amount
+                    overlap = min_distance - distance
+                    push_amount = overlap * 0.5  # Push each enemy half the overlap distance
+                    
+                    # Push enemies apart
+                    # If enemy has assigned slot, only push in Y direction (vertical separation)
+                    # If no assigned slot, push in both directions
+                    if enemy1.assigned_slot_x is not None:
+                        # Enemy1 has slot - only adjust Y position
+                        enemy1.y -= normal_y * push_amount
+                    else:
+                        # Enemy1 has no slot - adjust both X and Y
+                        enemy1.x -= normal_x * push_amount
+                        enemy1.y -= normal_y * push_amount
+                    
+                    if enemy2.assigned_slot_x is not None:
+                        # Enemy2 has slot - only adjust Y position
+                        enemy2.y += normal_y * push_amount
+                    else:
+                        # Enemy2 has no slot - adjust both X and Y
+                        enemy2.x += normal_x * push_amount
+                        enemy2.y += normal_y * push_amount
+                    
+                    # Prevent enemies from passing through each other
+                    # If enemy1 is behind enemy2 (higher Y = closer to top), enemy1 should be blocked
+                    if enemy1.y < enemy2.y:  # enemy1 is above enemy2 (behind)
+                        # Push enemy1 back up to prevent overlap
+                        # This creates a "stuck behind" effect
+                        if normal_y < 0:  # enemy1 is trying to move down through enemy2
+                            enemy1.y = enemy2.y - min_distance  # Keep enemy1 above enemy2
+                    elif enemy2.y < enemy1.y:  # enemy2 is above enemy1 (behind)
+                        # Push enemy2 back up to prevent overlap
+                        if normal_y > 0:  # enemy2 is trying to move down through enemy1
+                            enemy2.y = enemy1.y - min_distance  # Keep enemy2 above enemy1
         
         # Third pass: update enemy positions
         for enemy in enemies[:]:  # Use slice to iterate over copy

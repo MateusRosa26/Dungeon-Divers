@@ -3,21 +3,12 @@ Main game class and game loop - Refactored with modular architecture
 """
 import pygame
 import sys
-import math
 from config.config import SCREEN_WIDTH, SCREEN_HEIGHT, FPS, BLACK
 from core.states import GameState
 from core.config_manager import ConfigManager
-from core.input import InputHandler
-from core.renderer import Renderer
-from core.progression import ProgressionSystem
+from core.game_initializer import GameInitializer
 from core.projectile_handler import ProjectileHandler
-from core.wave_manager import WaveManager
-from core.managers.entity_manager import EntityManager
-from player.base_player import BasePlayer
-from player.player_factory import PlayerFactory
-from projectile.projectile_factory import ProjectileFactory
-from enemy.enemy_factory import EnemyFactory
-from line_final.line_final import LineFinal
+from player.shooting_controller import ShootingController
 
 
 class Game:
@@ -42,111 +33,50 @@ class Game:
         # Configuration manager
         self.config_manager = ConfigManager()
         
-        # Factories
-        self.projectile_factory = ProjectileFactory()
-        self.enemy_factory = EnemyFactory()
-        self.player_factory = PlayerFactory()
+        # Initialize factories using GameInitializer
+        factories = GameInitializer.initialize_factories(self.config_manager)
+        self.projectile_factory = factories['projectile_factory']
+        self.enemy_factory = factories['enemy_factory']
+        self.player_factory = factories['player_factory']
         
         # Character selection
         self.selected_character_id = None
         self.available_characters = self.player_factory.get_available_characters()
-        if not self.available_characters:
-            # Register default characters if none loaded
-            self.player_factory.register_config("warrior", {
-                "id": "warrior",
-                "name": "Warrior",
-                "speed": 5,
-                "radius": 20,
-                "color": [0, 100, 255],
-                "max_health": 150,
-                "fire_cooldown_ms": 450,
-                "default_projectile_type": "orb_basic"
-            })
-            self.player_factory.register_config("mage", {
-                "id": "mage",
-                "name": "Mage",
-                "speed": 7,
-                "radius": 18,
-                "color": [255, 100, 255],
-                "max_health": 80,
-                "fire_cooldown_ms": 350,
-                "default_projectile_type": "orb_basic"
-            })
-            self.available_characters = self.player_factory.get_available_characters()
         
-        # Register default projectile if no config loaded
-        if "orb_basic" not in self.projectile_factory.configs:
-            self.projectile_factory.register_config("orb_basic", {
-                "id": "orb_basic",
-                "dano": 8,
-                "vel": 620,
-                "radius": 8,
-                "restitution": 0.9,
-                "bounce_max": 8,
-                "knockback_px": 60
-            })
-        
-        # Register default enemy if no config loaded
-        if "enemy_generic" not in self.enemy_factory.configs:
-            self.enemy_factory.register_config("enemy_generic", {
-                "id": "enemy_generic",
-                "hp": 30,
-                "speed": 80,
-                "size": 20,
-                "fix_delay_ms": 600,
-                "damage": 1
-            })
-        
-        # Line Final System (defines playable field size - REDUCED area)
-        arena_config = self.config_manager.get_arena("default_01")
-        if arena_config and "line_final" in arena_config:
-            line_config = arena_config["line_final"].copy()
-            line_config["screen_width"] = SCREEN_WIDTH
-            line_config["screen_height"] = SCREEN_HEIGHT
-            # Use increased field size for better game pace
-            if "field_width" not in line_config:
-                line_config["field_width"] = 500  # Increased width
-            if "field_height" not in line_config:
-                line_config["field_height"] = 900  # Increased height for longer enemy travel time
-            self.line_final = LineFinal(line_config)
-        else:
-            # Default config if no arena loaded - REDUCED area
-            self.line_final = LineFinal({
-                "slots_initial": 6,
-                "slots_progression": [
-                    {"time_minutes": 0, "slots": 6},
-                    {"time_minutes": 3, "slots": 9},
-                    {"time_minutes": 6, "slots": 12},
-                    {"time_minutes": 9, "slots": 15}
-                ],
-                "field_width": 500,  # Increased width
-                "field_height": 900,  # Increased height for longer enemy travel time
-                "screen_width": SCREEN_WIDTH,
-                "screen_height": SCREEN_HEIGHT
-            })
-        
-        # Playable field size (from line final)
+        # Initialize Line Final system
+        self.line_final = GameInitializer.initialize_line_final(self.config_manager)
         self.field_width, self.field_height = self.line_final.get_playable_field_size()
         
         # Game objects (player will be created after character selection)
         self.player = None
-        self.projectiles = []
+        self.projectiles = []  # Normal projectiles
+        self.special_projectiles = []  # Special projectiles (ice bolt, fire orb, etc.)
         self.enemies = []
         
-        # Modular systems
-        self.input_handler = InputHandler()
-        self.renderer = Renderer(self.screen)
-        self.progression_system = ProgressionSystem()
+        # Initialize projectile handler (needed before systems)
         self.projectile_handler = ProjectileHandler(self.line_final)
-        self.entity_manager = EntityManager(
-            self.line_final,
-            self.progression_system,
-            self.projectile_handler
+        
+        # Initialize game systems using GameInitializer
+        systems = GameInitializer.initialize_systems(
+            self.screen, self.line_final, self.projectile_handler
+        )
+        self.input_handler = systems['input_handler']
+        self.renderer = systems['renderer']
+        self.progression_system = systems['progression_system']
+        self.entity_manager = systems['entity_manager']
+        
+        # Initialize wave manager
+        self.wave_manager = GameInitializer.initialize_wave_manager(
+            self.enemy_factory, self.line_final, self.config_manager
         )
         
-        # Load phase configuration and initialize wave manager
-        phase_config = self.config_manager.get_phase("generic_01")
-        self.wave_manager = WaveManager(self.enemy_factory, self.line_final, phase_config)
+        # Initialize upgrade system
+        upgrade_system = GameInitializer.initialize_upgrade_system()
+        self.upgrade_manager = upgrade_system['upgrade_manager']
+        self.upgrade_menu = upgrade_system['upgrade_menu']
+        
+        # Initialize shooting controller
+        self.shooting_controller = ShootingController(self.projectile_factory)
         
         # Legacy support (will be removed when fully migrated to AttackSystem)
         self.fire_cooldown_ms = 450
@@ -154,7 +84,13 @@ class Game:
         self.default_projectile_type = "orb_basic"
         
         # Projectile tracking: map projectile to attack_id
-        self.projectile_attack_map = {}  # {projectile_id: attack_id}
+        self.projectile_attack_map = {}  # {projectile_id: attack_id} for normal projectiles
+        self.special_projectile_attack_map = {}  # {projectile_id: attack_id} for special projectiles
+        
+        # Shooting alternation: prevent normal and special projectiles from firing simultaneously
+        self.last_normal_shot_time = 0
+        self.last_special_shot_time = 0
+        self.shot_delay_ms = 100  # Minimum delay between normal and special shots
         
         # Base player size (for scaling) - will be set after player creation
         self.base_player_radius = None
@@ -164,11 +100,45 @@ class Game:
         self.visual_offset_x = 0
         self.visual_offset_y = 0
         
+        # Debug: Level up bypass flag (to prevent multiple calls)
+        self.last_level_up_key_state = False
+        
         # Wave system will handle enemy spawning
         # No initial enemies - waves will start automatically
     
     def handle_events(self):
         """Handle all input events"""
+        # Handle upgrade selection
+        if self.state == GameState.UPGRADE_SELECTION:
+            # Process pygame events first (especially QUIT)
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    self.running = False
+                    return
+                elif event.type == pygame.KEYDOWN:
+                    if event.key == pygame.K_ESCAPE:
+                        # Allow ESC to close upgrade menu (skip upgrade)
+                        self.upgrade_menu.hide()
+                        self.state = GameState.RUNNING
+                        return
+            
+            # Handle menu navigation
+            keys = pygame.key.get_pressed()
+            selected_index = self.upgrade_menu.handle_input(keys)
+            if selected_index is not None:
+                # Apply selected upgrade
+                selected_upgrade = self.upgrade_menu.upgrade_options[selected_index]
+                self.upgrade_manager.apply_upgrade(
+                    selected_upgrade,
+                    self.player,
+                    self.player.attack_system,
+                    self.projectile_factory
+                )
+                # Hide menu and resume game
+                self.upgrade_menu.hide()
+                self.state = GameState.RUNNING
+            return
+        
         # Handle character selection
         if self.state == GameState.CHARACTER_SELECTION:
             for event in pygame.event.get():
@@ -205,6 +175,16 @@ class Game:
         # Handle normal return value
         if isinstance(result, bool):
             self.running = result
+        
+        # DEBUG: Bypass level up (press 'U' key)
+        if self.state == GameState.RUNNING:
+            keys = pygame.key.get_pressed()
+            current_key_state = keys[pygame.K_u]
+            # Only trigger on key press (not while held)
+            if current_key_state and not self.last_level_up_key_state:
+                # Force level up for testing
+                self._force_level_up()
+            self.last_level_up_key_state = current_key_state
     
     def _select_character(self, character_id):
         """Select character and start game"""
@@ -248,6 +228,26 @@ class Game:
             self.state = GameState.PAUSED
         elif self.state == GameState.PAUSED:
             self.state = GameState.RUNNING
+    
+    def _force_level_up(self):
+        """Force level up for testing (bypass key 'U')"""
+        if self.player is None:
+            return
+        
+        # Add enough EXP to level up
+        self.progression_system.player_exp = self.progression_system.exp_to_next_level
+        
+        # Trigger level up
+        result = self.progression_system.check_player_pickup_collision(self.player)
+        if result['level_up']:
+            # Show upgrade menu
+            upgrade_options = self.upgrade_manager.get_random_upgrades(count=3)
+            if upgrade_options:
+                self.upgrade_menu.show(upgrade_options)
+                self.state = GameState.UPGRADE_SELECTION
+            else:
+                # Fallback to auto-upgrade if no upgrades available
+                self.progression_system.apply_level_up_benefits(self.player)
     
     def _toggle_fullscreen(self):
         """Toggle fullscreen mode"""
@@ -335,7 +335,10 @@ class Game:
         self.player.radius = self.base_player_radius * scale_factor
     
     def shoot_projectile(self):
-        """Shoot a projectile from player toward mouse cursor using AttackSystem"""
+        """Shoot projectiles from player toward mouse cursor using AttackSystem (all attacks)"""
+        import pygame
+        import math
+        
         if self.player is None:
             return
         
@@ -365,23 +368,191 @@ class Game:
         # Get player position (field coordinates)
         player_x, player_y = self.player.get_position()
         
-        # Use AttackSystem to shoot (primary attack)
-        projectile = self.player.attack_system.shoot_primary(
-            player_x, player_y, mouse_x, mouse_y, self.projectile_factory
-        )
+        # Try to shoot with ALL available attacks (each has its own cooldown)
+        # Separate normal and special projectiles to prevent overlap
+        all_attacks = self.player.attack_system.get_all_attacks()
         
-        if projectile:
-            # Track which attack created this projectile
-            projectile_id = id(projectile)
-            # Get the attack_id from the attack that created it
-            # Since we're using shoot_primary, it's always "primary" for now
-            # But we could extend this to support multiple attacks
-            attack_id = "primary"
-            self.projectile_attack_map[projectile_id] = attack_id
-            self.projectiles.append(projectile)
+        # Shoot normal attacks first, then special attacks with slight offset
+        # This prevents visual overlap when both fire at the same time
+        current_time = pygame.time.get_ticks()
+        special_projectile_index = 0  # Track which special projectile this is (for offset)
+        
+        # Separate attacks into normal and special
+        normal_attacks = {aid: atk for aid, atk in all_attacks.items() if not atk.is_special}
+        special_attacks = {aid: atk for aid, atk in all_attacks.items() if atk.is_special}
+        
+        # Try to shoot normal attacks first
+        for attack_id, attack in normal_attacks.items():
+            # Check if enough time passed since last special shot
+            if current_time - self.last_special_shot_time < self.shot_delay_ms:
+                continue  # Skip normal shot if special was shot recently
+            
+            # Try to shoot with this attack
+            projectile = self.player.attack_system.shoot(
+                attack_id, player_x, player_y, mouse_x, mouse_y, self.projectile_factory
+            )
+            
+            if projectile:
+                # Store attack_id directly on projectile object FIRST (before any conversions)
+                # This ensures the mapping persists even if projectile is converted
+                projectile.attack_id = attack_id
+                
+                # Apply player buffs to projectile
+                if hasattr(self.player, 'buffs'):
+                    # Apply pierce buff if available
+                    if self.player.buffs.get('pierce_enemies', False):
+                        # Convert to special projectile with pierce if not already special
+                        from upgrade.special_projectile import SpecialProjectile
+                        # Create special projectile with pierce
+                        base_config = self.projectile_factory.get_config(projectile.projectile_type) or {}
+                        special_proj = SpecialProjectile(
+                            projectile.x, projectile.y,
+                            math.atan2(projectile.vy, projectile.vx),
+                            config=base_config,
+                            special_behaviors={"pierce": True, "pierce_count": 999}  # High pierce count
+                        )
+                        # Copy all attributes
+                        for attr in ['projectile_type', 'damage', 'speed', 'radius', 'color', 'vx', 'vy',
+                                   'restitution', 'max_bounces', 'knockback_px', 'return_speed',
+                                   'return_distance', 'state', 'bounce_count', 'lifetime',
+                                   'min_distance_from_player', 'hit_enemies', 'last_hit_time', 'hit_cooldown',
+                                   'attack_id']:  # Include attack_id to preserve attack mapping
+                            if hasattr(projectile, attr):
+                                setattr(special_proj, attr, getattr(projectile, attr))
+                        
+                        # IMPORTANT: We need to fix the counter!
+                        # The attack incremented normal counter, but we're converting to special
+                        # So decrement normal and increment special
+                        # BUT only if the attack itself is not special (otherwise counter is already correct)
+                        if not attack.is_special:
+                            attack.active_projectile_count -= 1
+                            attack.active_special_projectile_count += 1
+                        
+                        projectile = special_proj
+                    
+                    # Apply damage multiplier
+                    if 'damage_multiplier' in self.player.buffs:
+                        multiplier = self.player.buffs['damage_multiplier']
+                        projectile.damage = int(projectile.damage * multiplier)
+                
+                # Determine if this is a special projectile and add to correct list
+                is_special = hasattr(projectile, 'special_behaviors') and projectile.special_behaviors
+                projectile_id = id(projectile)
+                
+                # Add to correct list based on projectile type (not attack type)
+                if is_special:
+                    # Add to special projectiles list
+                    self.special_projectile_attack_map[projectile_id] = attack_id
+                    self.special_projectiles.append(projectile)
+                else:
+                    # Add to normal projectiles list
+                    self.projectile_attack_map[projectile_id] = attack_id
+                    self.projectiles.append(projectile)
+                    # Update last normal shot time
+                    self.last_normal_shot_time = current_time
+        
+        # Try to shoot special attacks (with delay check)
+        for attack_id, attack in special_attacks.items():
+            # Check if enough time passed since last normal shot
+            if current_time - self.last_normal_shot_time < self.shot_delay_ms:
+                continue  # Skip special shot if normal was shot recently
+            
+            # Try to shoot with this attack
+            projectile = self.player.attack_system.shoot(
+                attack_id, player_x, player_y, mouse_x, mouse_y, self.projectile_factory
+            )
+            
+            if projectile:
+                # Store attack_id directly on projectile object FIRST (before any conversions)
+                # This ensures the mapping persists even if projectile is converted
+                projectile.attack_id = attack_id
+                
+                # Check if projectile was created as special by the attack
+                was_created_as_special = hasattr(projectile, 'special_behaviors') and projectile.special_behaviors
+                
+                # Apply slight angle offset to special projectiles to prevent overlap
+                # This makes it visually clear that multiple projectiles are being fired
+                if was_created_as_special:
+                    # Apply angle offset based on which special projectile this is
+                    # First special: +5 degrees, second: +10 degrees, etc.
+                    angle_offset_degrees = (special_projectile_index + 1) * 5
+                    current_angle = math.atan2(projectile.vy, projectile.vx)
+                    offset_angle = current_angle + math.radians(angle_offset_degrees)
+                    speed = math.sqrt(projectile.vx * projectile.vx + projectile.vy * projectile.vy)
+                    projectile.vx = math.cos(offset_angle) * speed
+                    projectile.vy = math.sin(offset_angle) * speed
+                    special_projectile_index += 1
+                
+                # Apply player buffs to projectile
+                if hasattr(self.player, 'buffs'):
+                    # Apply pierce buff if available
+                    if self.player.buffs.get('pierce_enemies', False):
+                        # Convert to special projectile with pierce if not already special
+                        if not was_created_as_special:
+                            from upgrade.special_projectile import SpecialProjectile
+                            # Create special projectile with pierce
+                            base_config = self.projectile_factory.get_config(projectile.projectile_type) or {}
+                            special_proj = SpecialProjectile(
+                                projectile.x, projectile.y,
+                                math.atan2(projectile.vy, projectile.vx),
+                                config=base_config,
+                                special_behaviors={"pierce": True, "pierce_count": 999}  # High pierce count
+                            )
+                            # Copy all attributes
+                            for attr in ['projectile_type', 'damage', 'speed', 'radius', 'color', 'vx', 'vy',
+                                       'restitution', 'max_bounces', 'knockback_px', 'return_speed',
+                                       'return_distance', 'state', 'bounce_count', 'lifetime',
+                                       'min_distance_from_player', 'hit_enemies', 'last_hit_time', 'hit_cooldown',
+                                       'attack_id']:  # Include attack_id to preserve attack mapping
+                                if hasattr(projectile, attr):
+                                    setattr(special_proj, attr, getattr(projectile, attr))
+                            
+                            # IMPORTANT: We need to fix the counter!
+                            # The attack incremented normal counter, but we're converting to special
+                            # So decrement normal and increment special
+                            # BUT only if the attack itself is not special (otherwise counter is already correct)
+                            if not attack.is_special:
+                                attack.active_projectile_count -= 1
+                                attack.active_special_projectile_count += 1
+                            
+                            projectile = special_proj
+                        else:
+                            # Already special, just add pierce
+                            projectile.has_pierce = True
+                            projectile.pierce_count = 999
+                            projectile.pierce_remaining = 999
+                    
+                    # Apply damage multiplier
+                    if 'damage_multiplier' in self.player.buffs:
+                        multiplier = self.player.buffs['damage_multiplier']
+                        projectile.damage = int(projectile.damage * multiplier)
+                
+                # Determine if this is a special projectile and add to correct list
+                is_special = hasattr(projectile, 'special_behaviors') and projectile.special_behaviors
+                projectile_id = id(projectile)
+                
+                # Add to correct list based on projectile type (not attack type)
+                # The Attack.shoot() already incremented the correct counter
+                if is_special:
+                    # Add to special projectiles list
+                    self.special_projectile_attack_map[projectile_id] = attack_id
+                    self.special_projectiles.append(projectile)
+                    # Update last special shot time
+                    self.last_special_shot_time = current_time
+                else:
+                    # Add to normal projectiles list
+                    self.projectile_attack_map[projectile_id] = attack_id
+                    self.projectiles.append(projectile)
+                
+                # Continue to try shooting other attacks (don't break)
+                # Each attack has its own cooldown, so multiple can fire simultaneously
     
     def update(self, dt):
         """Update game logic"""
+        # Don't update game logic during upgrade selection
+        if self.state == GameState.UPGRADE_SELECTION:
+            return
+        
         if self.state != GameState.RUNNING:
             return
         
@@ -442,11 +613,13 @@ class Game:
         update_results = self.entity_manager.update(
             self.enemies,
             self.projectiles,
+            self.special_projectiles,
             self.player,
             dt,
             field_width,
             field_height,
-            self.projectile_attack_map
+            self.projectile_attack_map,
+            self.special_projectile_attack_map
         )
         
         # Remove dead enemies from list
@@ -461,8 +634,14 @@ class Game:
         if self.player is not None:
             result = self.progression_system.check_player_pickup_collision(self.player)
             if result['level_up']:
-                # Apply level up benefits to player
-                self.progression_system.apply_level_up_benefits(self.player)
+                # Show upgrade menu instead of auto-upgrade
+                upgrade_options = self.upgrade_manager.get_random_upgrades(count=3)
+                if upgrade_options:
+                    self.upgrade_menu.show(upgrade_options)
+                    self.state = GameState.UPGRADE_SELECTION
+                else:
+                    # Fallback to auto-upgrade if no upgrades available
+                    self.progression_system.apply_level_up_benefits(self.player)
     
     def render(self):
         """Render everything to the screen"""
@@ -479,6 +658,11 @@ class Game:
         elif self.state == GameState.GAME_OVER:
             self._render_game_view()
             self.renderer.render_game_over_overlay()
+        elif self.state == GameState.UPGRADE_SELECTION:
+            # Show game view in background (paused)
+            self._render_game_view()
+            # Show upgrade menu on top
+            self.upgrade_menu.render(self.screen)
         else:  # RUNNING
             self._render_game_view()
         
@@ -490,8 +674,11 @@ class Game:
         # Render game field (only if player exists)
         if self.player is None:
             return
+        # Combine all projectiles for rendering
+        all_projectiles = self.projectiles + self.special_projectiles
+        
         field_surface, offset_x, offset_y, visual_scale = self.renderer.render_game_field(
-            self.line_final, self.enemies, self.projectiles,
+            self.line_final, self.enemies, all_projectiles,
             self.progression_system.get_pickups(), self.player
         )
         
@@ -512,8 +699,10 @@ class Game:
     def reset_game(self):
         """Reset game state"""
         self.projectiles.clear()
+        self.special_projectiles.clear()
         self.enemies.clear()
         self.projectile_attack_map.clear()
+        self.special_projectile_attack_map.clear()
         
         # Reset modular systems
         self.progression_system.reset()
@@ -522,6 +711,13 @@ class Game:
         # Reset attack system if player exists
         if self.player and hasattr(self.player, 'attack_system'):
             self.player.attack_system.reset()
+        
+        # Reset upgrade system
+        self.upgrade_manager.reset()
+        self.upgrade_menu.hide()
+        
+        # Reset debug flags
+        self.last_level_up_key_state = False
         
         # Reset line final (REDUCED area)
         arena_config = self.config_manager.get_arena("default_01")

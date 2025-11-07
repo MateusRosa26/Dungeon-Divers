@@ -95,6 +95,60 @@ class AttackSystem:
             return list(self.attacks.values())[0]
         return None
     
+    def get_total_max_projectiles(self):
+        """
+        Calculate total maximum NORMAL projectiles across all attacks (additive)
+        
+        Returns:
+            int: Total max normal projectiles
+        """
+        total = 0
+        for attack in self.attacks.values():
+            if not attack.is_special:
+                total += attack.base_projectiles
+        return total
+    
+    def get_total_active_projectiles(self):
+        """
+        Calculate total active NORMAL projectiles across all attacks
+        
+        Returns:
+            int: Total active normal projectiles
+        """
+        total = 0
+        for attack in self.attacks.values():
+            # Only count normal projectiles from normal attacks
+            if not attack.is_special:
+                total += attack.active_projectile_count
+        return total
+    
+    def get_total_max_special_projectiles(self):
+        """
+        Calculate total maximum SPECIAL projectiles across all attacks (additive)
+        
+        Returns:
+            int: Total max special projectiles
+        """
+        total = 0
+        for attack in self.attacks.values():
+            if attack.is_special:
+                total += attack.base_projectiles
+        return total
+    
+    def get_total_active_special_projectiles(self):
+        """
+        Calculate total active SPECIAL projectiles across all attacks
+        
+        Returns:
+            int: Total active special projectiles
+        """
+        total = 0
+        for attack in self.attacks.values():
+            # Only count special projectiles from special attacks
+            if attack.is_special:
+                total += attack.active_special_projectile_count
+        return total
+    
     def shoot(self, attack_id, player_x, player_y, target_x, target_y, projectile_factory):
         """
         Shoot using specified attack
@@ -117,8 +171,17 @@ class AttackSystem:
         if attack is None:
             return None
         
-        # Shoot
-        return attack.shoot(player_x, player_y, target_x, target_y, projectile_factory)
+        # Calculate global limits based on attack type (separate limits for normal and special)
+        if attack.is_special:
+            total_active = self.get_total_active_special_projectiles()
+            total_max = self.get_total_max_special_projectiles()
+        else:
+            total_active = self.get_total_active_projectiles()
+            total_max = self.get_total_max_projectiles()
+        
+        # Shoot with global limit
+        return attack.shoot(player_x, player_y, target_x, target_y, projectile_factory,
+                          total_active, total_max)
     
     def shoot_primary(self, player_x, player_y, target_x, target_y, projectile_factory):
         """
@@ -136,7 +199,7 @@ class AttackSystem:
     
     def on_projectile_collected(self, attack_id=None):
         """
-        Notify that a projectile was collected
+        Notify that a NORMAL projectile was collected
         
         Args:
             attack_id: Attack identifier (None for all attacks)
@@ -154,7 +217,7 @@ class AttackSystem:
     
     def on_projectile_removed(self, attack_id=None):
         """
-        Notify that a projectile was removed
+        Notify that a NORMAL projectile was removed
         
         Args:
             attack_id: Attack identifier (None for all attacks)
@@ -168,6 +231,42 @@ class AttackSystem:
             for attack in self.attacks.values():
                 if attack.active_projectile_count > 0:
                     attack.on_projectile_removed()
+                    break  # Only decrement one
+    
+    def on_special_projectile_collected(self, attack_id=None):
+        """
+        Notify that a SPECIAL projectile was collected
+        
+        Args:
+            attack_id: Attack identifier (None for all attacks)
+        """
+        if attack_id:
+            attack = self.get_attack(attack_id)
+            if attack:
+                attack.on_special_projectile_collected()
+        else:
+            # Decrement from all attacks (in case we don't know which one)
+            for attack in self.attacks.values():
+                if attack.active_special_projectile_count > 0:
+                    attack.on_special_projectile_collected()
+                    break  # Only decrement one
+    
+    def on_special_projectile_removed(self, attack_id=None):
+        """
+        Notify that a SPECIAL projectile was removed
+        
+        Args:
+            attack_id: Attack identifier (None for all attacks)
+        """
+        if attack_id:
+            attack = self.get_attack(attack_id)
+            if attack:
+                attack.on_special_projectile_removed()
+        else:
+            # Decrement from all attacks (in case we don't know which one)
+            for attack in self.attacks.values():
+                if attack.active_special_projectile_count > 0:
+                    attack.on_special_projectile_removed()
                     break  # Only decrement one
     
     def reset(self):
